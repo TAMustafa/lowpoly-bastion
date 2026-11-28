@@ -38,6 +38,28 @@ static func generate(level_id: String, params: Dictionary) -> Array:
 		waves.append(groups)
 	return waves
 
+## Endless mode: wave `n` of an unbounded run. The budget grows geometrically for 20 waves, then
+## linearly (enemy HP keeps scaling on top). Every 10th wave brings a boss from `bosses` in turn.
+static func endless_wave(level_id: String, n: int, roster: Array, bosses: Array) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%s#%d" % [level_id, n])
+	var budget := 9.0 * pow(1.27, mini(n, 20) - 1) * (1.0 + 0.09 * maxi(n - 20, 0))
+	var groups := []
+	if n % 10 == 0:
+		groups.append({"type": bosses[(n / 10 - 1) % bosses.size()], "count": 1 + (n - 1) / 30, "interval": 4.0})
+		budget *= BOSS_ESCORT
+	var debut := _debuting(roster, n)
+	if not debut.is_empty():
+		var share := budget * DEBUT_SHARE / debut.size()
+		for t in debut:
+			groups.append(_group(t, share, groups.is_empty()))
+		budget *= 1.0 - DEBUT_SHARE
+	var avail := _roster_at(roster, n)
+	var parts := 1 if budget < 10.0 else (2 if budget < 120.0 else 3)
+	for i in parts:
+		groups.append(_group(_pick(avail, rng), budget / parts, groups.is_empty()))
+	return groups
+
 ## Total threat of a wave (for tests and tuning).
 static func threat(wave: Array) -> float:
 	var t := 0.0

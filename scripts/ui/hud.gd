@@ -9,6 +9,8 @@ const Portraits = preload("res://scripts/ui/portraits.gd")
 const Notifier = preload("res://scripts/ui/notifier.gd")
 const EnemyInspector = preload("res://scripts/ui/enemy_inspector.gd")
 const Campaign = preload("res://scripts/data/campaign.gd")
+const BuildCard = preload("res://scripts/ui/build_card.gd")
+const MainMenu = preload("res://scripts/ui/main_menu.gd")
 
 signal build_selected(type_id: String)
 signal next_wave_pressed
@@ -17,10 +19,13 @@ signal pause_pressed
 signal resume_pressed
 signal restart_pressed
 signal menu_pressed
-signal difficulty_chosen(id: String)
+signal start_requested(mode: String, level_id: String, difficulty_id: String, challenges: Array)
+signal map_previewed(level_id: String)
+## Sandbox: spawn `count` enemies of a type at the given wave strength; clear all enemies.
+signal sandbox_spawn(type_id: String, count: int, wave: int)
+signal sandbox_clear
 signal help_pressed
 signal give_up_pressed
-signal level_chosen(index: int)
 signal next_level_pressed
 signal ability_pressed(id: String)
 
@@ -48,16 +53,12 @@ var _danger_on := false
 var _help: Control
 var _end_chart: VBoxContainer
 var _end_star_labels: Array[Label] = []
-var _menu: Control
-var _menu_best := {}
-var _menu_levels: Array = []
-var _page_campaign: VBoxContainer
-var _page_difficulty: VBoxContainer
-var _level_buttons: Array[Button] = []
-var _diff_title: Label
-var _diff_sub: Label
-var _campaign_stars: Label
-var _ability_info: Label
+var _menu: MainMenu
+var _next_panel: Control
+var _sandbox_panel: Control
+var _sandbox_wave := 5
+var _sandbox_wave_lbl: Label
+var _end_title_override := ""
 var _end_next: Button
 var _boss_panel: PanelContainer
 var _ability_buttons := {}
@@ -102,30 +103,10 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- public API
 
-## levels: one dict per map (index, id, name, biome, waves, boss, unlocked, best, per_difficulty).
-func show_menu(levels: Array) -> void:
-	_menu_levels = levels
-	var total := 0
-	for i in levels.size():
-		var info: Dictionary = levels[i]
-		total += int(info["best"])
-		var b := _level_buttons[i]
-		b.disabled = not info["unlocked"]
-		if info["unlocked"]:
-			var stars := _stars_text(int(info["best"])) if int(info["best"]) > 0 else "not cleared"
-			b.text = "%s\n%s   ·   %d waves%s" % [info["name"], stars, info["waves"], "   ·   BOSS" if info["boss"] != "" else ""]
-		else:
-			b.text = "%s\nLocked: win the previous map" % info["name"]
-	_campaign_stars.text = "★ %d / %d" % [total, levels.size() * 3]
-	var parts := []
-	for id in Defs.ABILITY_ORDER:
-		var a: Dictionary = Defs.ABILITIES[id]
-		var need := int(a["unlock_stars"])
-		parts.append("%s %s" % [a["name"], "✓" if total >= need else "(%d★)" % need])
-	_ability_info.text = "Abilities:  " + "   ·   ".join(parts)
-	_show_page(true)
+## info: see MainMenu.show_menu (campaign maps, labyrinth maps, star totals).
+func show_menu(info: Dictionary) -> void:
+	_menu.show_menu(info)
 	_sync_sliders()
-	_menu.visible = true
 	_pause.visible = false
 	_end.visible = false
 	_help.visible = false
@@ -133,7 +114,12 @@ func show_menu(levels: Array) -> void:
 	set_danger(false)
 	notifier.clear()
 
-func show_game() -> void:
+## mode: Game.mode. locked: tower ids unavailable (Limited Arsenal challenge).
+func show_game(mode: String = "campaign", locked: Array = []) -> void:
+	_next_panel.visible = mode != "sandbox"
+	_sandbox_panel.visible = mode == "sandbox"
+	for id in _tower_buttons:
+		_tower_buttons[id].set_locked(locked.has(id))
 	notifier.clear()
 	inspector.visible = false
 	_menu.visible = false
@@ -151,9 +137,9 @@ func show_help(on: bool) -> void:
 	_help.visible = on
 
 ## chart: Array of {type, name, damage} (top towers), shown as bars with portraits.
-func show_end(won: bool, stars: int, stats_text: String, chart: Array, has_next: bool = false) -> void:
+func show_end(won: bool, stars: int, stats_text: String, chart: Array, has_next: bool = false, title: String = "") -> void:
 	_end_next.visible = won and has_next
-	_end_title.text = "Victory!" if won else "Defeat"
+	_end_title.text = title if title != "" else ("Victory!" if won else "Defeat")
 	_end_title.add_theme_color_override("font_color", UiStyle.ACCENT if won else Color(1, 0.45, 0.4))
 	_end_stats.text = stats_text
 	for c in _end_chart.get_children():
@@ -237,10 +223,14 @@ func set_gold(v: int) -> void:
 		_gold_shown = v
 	_gold_target = v
 	for id in _tower_buttons:
-		_tower_buttons[id].disabled = Defs.build_cost(id) > v
+		_tower_buttons[id].set_affordable(Defs.build_cost(id) <= v)
 
+## total < 0: endless (no upper bound shown).
 func set_wave(current: int, total: int) -> void:
-	_lbl_wave.text = "Wave %d / %d" % [current, total]
+	if _sandbox_panel.visible:
+		_lbl_wave.text = "Sandbox"
+		return
+	_lbl_wave.text = "Wave %d" % current if total < 0 else "Wave %d / %d" % [current, total]
 
 ## Fraction of the current wave already dealt with (hidden between waves).
 func set_wave_progress(fraction: float, active: bool) -> void:
@@ -385,9 +375,13 @@ func _build_frame() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.alignment = BoxContainer.ALIGNMENT_END
 	bottom.add_child(right)
-	var next := _build_next_wave()
-	next.size_flags_vertical = Control.SIZE_SHRINK_END
-	right.add_child(next)
+	_next_panel = _build_next_wave()
+	_next_panel.size_flags_vertical = Control.SIZE_SHRINK_END
+	right.add_child(_next_panel)
+	_sandbox_panel = _build_sandbox()
+	_sandbox_panel.size_flags_vertical = Control.SIZE_SHRINK_END
+	_sandbox_panel.visible = false
+	right.add_child(_sandbox_panel)
 
 const ABILITY_COLORS := {"meteor": Color(0.85, 0.38, 0.15), "freeze": Color(0.3, 0.62, 0.85), "barricade": Color(0.55, 0.4, 0.25)}
 
@@ -545,7 +539,7 @@ func _build_controls() -> Control:
 	h.add_child(pause)
 	return p
 
-## Compact portrait tiles: icon on top, name and cost below.
+## Tower cards: hotkey badge, portrait, name, coin cost and a damage-type strip.
 func _build_build_bar() -> Control:
 	var p := PanelContainer.new()
 	UiStyle.apply(p, UiStyle.panel(false, 10))
@@ -554,14 +548,8 @@ func _build_build_bar() -> Control:
 	p.add_child(h)
 	var i := 1
 	for id in Defs.TOWER_ORDER:
-		var d: Dictionary = Defs.TOWERS[id]
-		var b := UiStyle.button("%s\n%dg  ·  %d" % [d["name"], Defs.build_cost(id), i], Vector2(124, 112))
-		b.add_theme_font_size_override("font_size", 14)
-		b.toggle_mode = true
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		b.expand_icon = true
-		b.add_theme_constant_override("icon_max_width", 56)
+		var b := BuildCard.new()
+		b.setup(id, i)
 		b.tooltip_text = _tower_tooltip(id)
 		b.pressed.connect(func(): build_selected.emit(id))
 		_tower_buttons[id] = b
@@ -608,6 +596,62 @@ func _build_next_wave() -> Control:
 	_break_bar.visible = false
 	v.add_child(_break_bar)
 	return p
+
+## Sandbox spawner: one portrait button per enemy (click = 1, Shift-click = 10), a wave-strength
+## stepper and a clear button.
+func _build_sandbox() -> Control:
+	var p := PanelContainer.new()
+	UiStyle.apply(p, UiStyle.panel())
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	v.add_child(UiStyle.caption("Sandbox  ·  click to spawn, Shift-click for 10"))
+	var grid := GridContainer.new()
+	grid.columns = 7
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	v.add_child(grid)
+	for id in Defs.ENEMIES:
+		var b := UiStyle.button("", Vector2(46, 46))
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.add_theme_constant_override("icon_max_width", 40)
+		b.add_theme_stylebox_override("normal", UiStyle.sb(UiStyle.BTN, 10, 3))
+		b.add_theme_stylebox_override("hover", UiStyle.sb(UiStyle.BTN.lightened(0.15), 10, 3))
+		b.add_theme_stylebox_override("pressed", UiStyle.sb(UiStyle.ACCENT, 10, 3))
+		b.tooltip_text = "%s\n%s" % [Defs.ENEMIES[id]["name"], Defs.ENEMIES[id]["desc"]]
+		b.set_meta("enemy", id)
+		b.text = String(Defs.ENEMIES[id]["name"]).left(2)
+		b.add_theme_font_size_override("font_size", 12)
+		b.pressed.connect(func(): sandbox_spawn.emit(id, 10 if Input.is_key_pressed(KEY_SHIFT) else 1, _sandbox_wave))
+		grid.add_child(b)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	v.add_child(row)
+	var minus := UiStyle.button("−", Vector2(38, 38))
+	minus.pressed.connect(func(): _set_sandbox_wave(_sandbox_wave - 1))
+	row.add_child(minus)
+	_sandbox_wave_lbl = UiStyle.label("", 16, UiStyle.TEXT, true)
+	_sandbox_wave_lbl.custom_minimum_size = Vector2(120, 0)
+	_sandbox_wave_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sandbox_wave_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_sandbox_wave_lbl.tooltip_text = "Enemy strength: as if they arrived in this wave"
+	row.add_child(_sandbox_wave_lbl)
+	var plus := UiStyle.button("+", Vector2(38, 38))
+	plus.pressed.connect(func(): _set_sandbox_wave(_sandbox_wave + 1))
+	row.add_child(plus)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(gap)
+	var clear := UiStyle.danger(UiStyle.button("Clear", Vector2(80, 38)))
+	clear.pressed.connect(func(): sandbox_clear.emit())
+	row.add_child(clear)
+	_set_sandbox_wave(_sandbox_wave)
+	return p
+
+func _set_sandbox_wave(w: int) -> void:
+	_sandbox_wave = clampi(w, 1, 60)
+	_sandbox_wave_lbl.text = "Strength: wave %d" % _sandbox_wave
 
 func _volume_rows(parent: Control) -> void:
 	var grid := GridContainer.new()
@@ -666,92 +710,14 @@ func _title(parent: Control, text: String, size: int, color: Color = Color.WHITE
 	parent.add_child(l)
 	return l
 
-func _build_menu() -> Control:
-	var r := _overlay()
-	var v: VBoxContainer = r[1]
-	_title(v, "LOWPOLY BASTION", 64, UiStyle.ACCENT)
-	# Page 1: campaign map select (three biome columns).
-	_page_campaign = VBoxContainer.new()
-	_page_campaign.add_theme_constant_override("separation", 14)
-	v.add_child(_page_campaign)
-	var head := HBoxContainer.new()
-	head.alignment = BoxContainer.ALIGNMENT_CENTER
-	head.add_theme_constant_override("separation", 16)
-	_page_campaign.add_child(head)
-	head.add_child(UiStyle.label("Campaign", 22, UiStyle.MUTED, true))
-	_campaign_stars = UiStyle.label("", 22, UiStyle.ACCENT, true)
-	head.add_child(_campaign_stars)
-	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 16)
-	_page_campaign.add_child(cols)
-	var index := 0
-	for biome in Campaign.BIOME_ORDER:
-		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation", 8)
-		cols.add_child(col)
-		col.add_child(UiStyle.caption(Campaign.BIOME_NAMES[biome]))
-		for lvl in Campaign.LEVELS:
-			if lvl["biome"] != biome:
-				continue
-			var b := UiStyle.button(lvl["name"], Vector2(290, 74))
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.add_theme_font_size_override("font_size", 17)
-			var i := index
-			b.pressed.connect(func(): _choose_level(i))
-			col.add_child(b)
-			_level_buttons.append(b)
-			index += 1
-	_ability_info = UiStyle.label("", 15, UiStyle.MUTED)
-	_ability_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_page_campaign.add_child(_ability_info)
-	var vol_box := CenterContainer.new()
-	_page_campaign.add_child(vol_box)
-	_volume_rows(vol_box)
-	_title(_page_campaign, "Press H in game for controls", 15, Color(0.65, 0.7, 0.78))
-	# Page 2: difficulty for the chosen map.
-	_page_difficulty = VBoxContainer.new()
-	_page_difficulty.add_theme_constant_override("separation", 14)
-	v.add_child(_page_difficulty)
-	_diff_title = _title(_page_difficulty, "", 30, UiStyle.TEXT)
-	_diff_title.add_theme_font_override("font", UiStyle.bold())
-	_diff_sub = _title(_page_difficulty, "", 17, UiStyle.MUTED)
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 14)
-	_page_difficulty.add_child(h)
-	for id in Defs.DIFFICULTY_ORDER:
-		var d: Dictionary = Defs.DIFFICULTIES[id]
-		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation", 6)
-		var b := UiStyle.button("%s\n%s" % [d["name"], d["desc"]], Vector2(230, 130))
-		b.add_theme_font_size_override("font_size", 19)
-		b.pressed.connect(func(): difficulty_chosen.emit(id))
-		col.add_child(b)
-		var best := _title(col, "", 18, UiStyle.ACCENT)
-		_menu_best[id] = best
-		h.add_child(col)
-	var back := UiStyle.button("←  Back to maps", Vector2(240, 48))
-	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	back.pressed.connect(func(): _show_page(true))
-	_page_difficulty.add_child(back)
-	_page_difficulty.visible = false
-	return r[0]
-
-func _choose_level(index: int) -> void:
-	var info: Dictionary = _menu_levels[index]
-	_diff_title.text = info["name"]
-	var boss := ""
-	if info["boss"] != "":
-		boss = "   ·   Boss: %s" % Defs.ENEMIES[info["boss"]]["name"]
-	_diff_sub.text = "%s   ·   %d waves%s" % [Campaign.BIOME_NAMES[info["biome"]], info["waves"], boss]
-	for id in _menu_best:
-		var st := int(info["per_difficulty"].get(id, 0))
-		_menu_best[id].text = _stars_text(st) if st > 0 else "not cleared"
-	_show_page(false)
-	level_chosen.emit(index)
-
-func _show_page(campaign: bool) -> void:
-	_page_campaign.visible = campaign
-	_page_difficulty.visible = not campaign
+func _build_menu() -> MainMenu:
+	var m := MainMenu.new()
+	_root.add_child(m)
+	m.map_previewed.connect(func(id): map_previewed.emit(id))
+	m.start_requested.connect(func(mode, id, diff, ch): start_requested.emit(mode, id, diff, ch))
+	_volume_rows(m.sliders_parent)
+	m.visible = false
+	return m
 
 func _build_pause() -> Control:
 	var r := _overlay()
@@ -842,7 +808,12 @@ void fragment() {
 
 func _apply_portraits() -> void:
 	for id in _tower_buttons:
-		_tower_buttons[id].icon = portraits.tower(id)
+		_tower_buttons[id].set_portrait(portraits.tower(id))
+	for b in _sandbox_panel.get_children()[0].get_children()[1].get_children():
+		var tex := portraits.enemy(String(b.get_meta("enemy")))
+		if tex:
+			b.icon = tex
+			b.text = ""
 	# Chips built before the portraits existed fell back to text; rebuild them.
 	set_next_wave(_next_state[0], _next_state[1], _next_state[2])
 

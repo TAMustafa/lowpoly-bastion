@@ -14,6 +14,10 @@ signal healed_allies(enemy: Node3D)
 ## Boss abilities (handled by the main scene / Combat).
 signal summon_requested(enemy: Node3D, type_id: String, count: int)
 signal stun_requested(enemy: Node3D, radius: float, duration: float)
+## Sapper: wants to knock out a tower within `radius` for `duration` seconds.
+signal sabotage_requested(enemy: Node3D, radius: float, duration: float)
+## Boss dropped below its enrage threshold (faster from now on).
+signal enraged(enemy: Node3D)
 
 const FLY_HEIGHT := 2.4
 
@@ -45,6 +49,9 @@ var blockers: Array = []    ## active barricades (ability) that stop ground enem
 var is_boss := false
 var shield_t := 0.0         ## > 0 while inside a Sand Colossus aura
 var shield_amount := 0.0
+var elite := false
+var route_length := 0.0     ## Labyrinth: length of the full route (progress = route_length - distance left)
+var enrage := false
 
 var _body := MeshInstance3D.new()
 var _bar := MeshInstance3D.new()
@@ -56,6 +63,7 @@ var _heal_t := 0.0
 var _boss_t := 0.0
 var _aura_t := 0.0
 var _visual := ""
+var _sabotage_t := 0.0
 
 static func clear_cache() -> void:
 	_bar_material = null
@@ -87,6 +95,46 @@ func setup(id: String, p_def: Dictionary, hp_mult: float, speed_mult: float, pat
 	_body.scale = Vector3.ONE * unit_scale
 	_bob = randf() * TAU
 	_trait_t = randf() * 1.5
+	_sabotage_t = float(def.get("sabotage_every", 0.0)) * 0.6
+
+## Turns this unit into an Elite (call before it enters the tree): tougher, faster, richer, crowned.
+func make_elite() -> void:
+	elite = true
+	var e: Dictionary = Defs.ELITE
+	max_hp *= float(e["hp"])
+	hp = max_hp
+	speed *= float(e["speed"])
+	bounty = roundi(bounty * float(e["bounty"]))
+	lives_cost += int(e["lives"])
+	unit_scale *= float(e["scale"])
+	_body.scale = Vector3.ONE * unit_scale
+	var crown := MeshInstance3D.new()
+	crown.mesh = MeshFactory.elite_crown()
+	crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	crown.position.y = 1.55
+	_body.add_child(crown)
+	var ring := MeshInstance3D.new()
+	ring.mesh = MeshFactory.elite_ring()
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.position.y = 0.05
+	_body.add_child(ring)
+
+## Labyrinth: switch to a new route from the current spot (towers changed the maze).
+func follow_route(points: Array[Vector3], total_len: float) -> void:
+	if points.size() < 2:
+		return
+	waypoints = points
+	wp_index = 1
+	var left := 0.0
+	for i in range(1, points.size()):
+		left += points[i - 1].distance_to(points[i])
+	route_length = maxf(total_len, left)
+	progress = route_length - left
+
+## Removed without a kill or leak (sandbox "Clear").
+func vanish() -> void:
+	dead = true
+	queue_free()
 
 ## Continue from another enemy's spot on the path (used for split-spawned units).
 func place_like(other: Node3D, offset: float) -> void:
@@ -180,6 +228,11 @@ func _update_trait(delta: float) -> void:
 			_bar.visible = _bar.visible and not under
 	if shield_t > 0.0:
 		shield_t -= delta
+	if def.has("sabotage_every") and not untargetable:
+		_sabotage_t -= delta
+		if _sabotage_t <= 0.0:
+			_sabotage_t = float(def["sabotage_every"])
+			sabotage_requested.emit(self, float(def["sabotage_radius"]), float(def["sabotage_time"]))
 	if is_boss:
 		_update_boss(delta)
 	if def.has("heal_radius"):
@@ -190,7 +243,12 @@ func _update_trait(delta: float) -> void:
 				healed_allies.emit(self)
 
 func _update_boss(delta: float) -> void:
-	_boss_t += delta
+	var rage := 1.6 if enrage else 1.0
+	_boss_t += delta * rage
+	if not enrage and def.has("enrage_at") and hp <= max_hp * float(def["enrage_at"]):
+		enrage = true
+		speed *= 1.45
+		enraged.emit(self)
 	if def.has("summon_every") and _boss_t >= float(def["summon_every"]):
 		_boss_t = 0.0
 		summon_requested.emit(self, def["summon_type"], int(def["summon_count"]))

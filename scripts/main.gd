@@ -59,6 +59,10 @@ var _run_time := 0.0
 var _boss: EnemyScript = null
 var _barricades: Array = []
 var _aiming := ""   ## ability being aimed ("" when not aiming)
+var _elite_acc := 0.0
+var _loaded_id := ""
+var _sandbox_queue: Array = []   ## [type_id, wave] pending sandbox spawns
+var _sandbox_t := 0.0
 
 # ---------------------------------------------------------------- setup
 
@@ -66,7 +70,6 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	rig = CameraRig.new()
 	add_child(rig)
-	load_level(Campaign.index_of(Game.last_level()))
 	_world = Node3D.new()
 	_world.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(_world)
@@ -80,6 +83,7 @@ func _ready() -> void:
 	abilities.setup(combat, _world, _barricades, rig)
 	_view = PlacementView.new()
 	add_child(_view)
+	load_map(Game.last_level())
 	hud = Hud.new()
 	add_child(hud)
 	_connect_hud()
@@ -96,18 +100,26 @@ func _exit_tree() -> void:
 
 ## Builds the given campaign map (terrain, biome, castle). Safe to call again to switch maps.
 func load_level(index: int) -> void:
-	index = clampi(index, 0, Campaign.count() - 1)
-	if index == level_index:
+	load_map(Campaign.level(index)["id"])
+
+## Builds any map (campaign or Labyrinth) by id. Unknown ids fall back to the first map.
+func load_map(level_id: String) -> void:
+	var lvl := Campaign.find(level_id)
+	if lvl.is_empty():
+		lvl = Campaign.level(0)
+	if lvl["id"] == _loaded_id:
 		return
-	level_index = index
-	level = Campaign.level(index)
+	_loaded_id = lvl["id"]
+	level = lvl
+	level_index = Campaign.index_of(lvl["id"])
 	if _level_root:
 		_level_root.free()
 	map = LevelMap.new()
-	if not map.load_layout(level["layout"]):
+	if not map.load_layout(level["layout"], level.get("maze", false)):
 		push_error("Map %s failed to load" % level["id"])
 		return
 	waypoints = map.waypoints()
+	_update_route_view()
 	_level_root = Node3D.new()
 	add_child(_level_root)
 	move_child(_level_root, 0)
@@ -127,8 +139,12 @@ func _connect_hud() -> void:
 	hud.resume_pressed.connect(func(): _set_paused(false))
 	hud.restart_pressed.connect(func(): start_game(Game.difficulty_id))
 	hud.menu_pressed.connect(_show_menu)
-	hud.difficulty_chosen.connect(start_game)
-	hud.level_chosen.connect(preview_level)
+	hud.start_requested.connect(start_mode)
+	hud.map_previewed.connect(func(id):
+		load_map(id)
+		Game.set_last_level(id))
+	hud.sandbox_spawn.connect(_sandbox_spawn)
+	hud.sandbox_clear.connect(_sandbox_clear)
 	hud.ability_pressed.connect(use_ability)
 	hud.next_level_pressed.connect(func(): start_level(level_index + 1, Game.difficulty_id))
 	hud.help_pressed.connect(_show_help)
@@ -156,7 +172,7 @@ func _show_menu() -> void:
 	set_speed(1.0)
 	rig.auto_orbit = true
 	_castle.show_bar(false)
-	hud.show_menu(_campaign_info())
+	hud.show_menu(_menu_info())
 
 func _clear_run() -> void:
 	for c in _world.get_children():
@@ -168,31 +184,53 @@ func _clear_run() -> void:
 	_boss = null
 	_barricades.clear()
 	_aiming = ""
+	_sandbox_queue.clear()
+	if map.maze and not map.blocked.is_empty():
+		map.blocked.clear()
+		map.reroute()
+		waypoints = map.waypoints()
+	_update_route_view()
 	if abilities:
 		abilities.reset()
 	select_tower(null)
 	_set_build_type("")
 
-## Level-select data for the HUD: one entry per map.
-func _campaign_info() -> Array:
-	var out := []
+## Menu data: campaign and Labyrinth maps with best results, plus the star total.
+func _menu_info() -> Dictionary:
+	var camp := []
 	for i in Campaign.count():
-		var lvl := Campaign.level(i)
-		var per := {}
-		for d in Defs.DIFFICULTY_ORDER:
-			per[d] = Game.best_stars(lvl["id"], d)
-		out.append({"index": i, "id": lvl["id"], "name": lvl["name"], "biome": lvl["biome"],
-			"waves": Campaign.waves(lvl).size(), "boss": Campaign.boss_of(lvl), "unlocked": Game.is_unlocked(i),
-			"best": Game.best_level_stars(lvl["id"]), "per_difficulty": per})
-	return out
+		camp.append(_map_info(Campaign.level(i), Game.is_unlocked(i)))
+	var mazes := []
+	for m in Campaign.MAZES:
+		mazes.append(_map_info(m, true))
+	return {"campaign": camp, "mazes": mazes, "stars": Game.total_stars(), "max_stars": Campaign.count() * 3}
 
-## Picks a map from the level select (shows it behind the menu).
-func preview_level(index: int) -> void:
-	load_level(index)
+func _map_info(lvl: Dictionary, unlocked: bool) -> Dictionary:
+	var per := {}
+	var endless := {}
+	for d in Defs.DIFFICULTY_ORDER:
+		per[d] = Game.best_stars(lvl["id"], d)
+		endless[d] = Game.best_endless(lvl["id"], d)
+	return {"id": lvl["id"], "name": lvl["name"], "biome": lvl["biome"], "layout": lvl["layout"],
+		"waves": Campaign.waves(lvl).size(), "boss": Campaign.boss_of(lvl), "unlocked": unlocked,
+		"best": Game.best_level_stars(lvl["id"]), "per_difficulty": per, "endless": endless,
+		"medals": Game.medals(lvl["id"])}
+
+## Menu "Start": sets the mode and challenges, loads the map and starts the run.
+func start_mode(mode: String, level_id: String, difficulty_id: String, challenges: Array) -> void:
+	Game.mode = mode
+	Game.challenges = challenges
+	load_map(level_id)
 	Game.set_last_level(level["id"])
+	start_game(difficulty_id)
 
 func start_level(index: int, difficulty_id: String) -> void:
-	load_level(index)
+	if Debug.autoplay:
+		Game.mode = Debug.mode
+	if Game.mode == "maze":
+		load_map(Campaign.maze(index)["id"])
+	else:
+		load_level(index)
 	Game.set_last_level(level["id"])
 	start_game(difficulty_id)
 
@@ -201,11 +239,20 @@ func start_game(difficulty_id: String) -> void:
 	_clear_run()
 	Game.difficulty_id = difficulty_id
 	Game.reset_run(int(level["start_gold"]))
-	waves = WaveDirector.new(Campaign.waves(level))
+	match Game.mode:
+		"endless":
+			var lvl_id: String = level["id"]
+			waves = WaveDirector.new([], func(n): return Campaign.endless_wave(lvl_id, n))
+		"sandbox":
+			waves = WaveDirector.new([])
+		_:
+			waves = WaveDirector.new(Campaign.waves(level))
+	abilities.unlock_all = Game.is_sandbox()
 	waves.spawn_requested.connect(_spawn_enemy)
 	waves.wave_started.connect(_on_wave_started)
 	waves.wave_cleared.connect(_on_wave_cleared)
 	_stats = {"kills": 0, "leaked": 0, "leaked_types": {}}
+	_elite_acc = 0.0
 	_wave_ui_key = ""
 	_run_time = 0.0
 	_hover_enemy = null
@@ -213,12 +260,29 @@ func start_game(difficulty_id: String) -> void:
 	rig.auto_orbit = false
 	rig.reset_view()
 	set_speed(1.0)
-	hud.show_game()
+	hud.show_game(Game.mode, _locked_towers())
 	hud.set_wave(0, waves.total())
 	_castle.show_bar(true)
 	_on_lives_changed(Game.lives)
 	_on_gold_changed(Game.gold)
-	hud.banner(level["name"], "Build towers, then press Space to start the first wave", Palette.GOLD)
+	var tip := "Build towers, then press Space to start the first wave"
+	match Game.mode:
+		"sandbox": tip = "Sandbox: spawn enemies from the panel at the bottom right"
+		"maze": tip = "No road here: your towers are the walls. Build a long maze, then press Space"
+		"endless": tip = "Endless: survive as long as you can. Boss every 10 waves"
+	if not Game.challenges.is_empty() and not Game.is_sandbox():
+		var names := []
+		for id in Game.challenges:
+			names.append(Defs.CHALLENGES[id]["name"])
+		tip += "\nChallenges: " + ", ".join(names)
+	hud.banner(level["name"], tip, Palette.GOLD)
+
+## Tower types the Limited Arsenal challenge forbids.
+func _locked_towers() -> Array:
+	if not Game.has_challenge("arsenal"):
+		return []
+	var allowed: Array = Defs.CHALLENGES["arsenal"]["towers"]
+	return Defs.TOWER_ORDER.filter(func(id): return not allowed.has(id))
 
 func request_next_wave() -> void:
 	if state != State.PLAYING or not waves.can_call_next():
@@ -244,7 +308,7 @@ func _on_wave_started(number: int) -> void:
 		select_tower(_selected)  # sell value drops once a wave has started
 
 func _on_wave_cleared(number: int) -> void:
-	if state != State.PLAYING:
+	if state != State.PLAYING or Game.is_sandbox():
 		return
 	var bonus := Defs.wave_clear_bonus(number)
 	Game.earn(bonus)
@@ -255,6 +319,10 @@ func _physics_process(delta: float) -> void:
 	if state != State.PLAYING or get_tree().paused:
 		return
 	_run_time += delta
+	if Game.is_sandbox():
+		_update_sandbox(delta)
+		Audio.set_battle(not enemies.is_empty())
+		return
 	waves.update(delta)
 	Audio.set_battle(waves.spawning or not enemies.is_empty())
 	_update_wave_ui()
@@ -268,7 +336,7 @@ func _update_wave_ui() -> void:
 	var key := "%s|%s|%d" % [st[0], st[1], waves.wave_index]
 	if key != _wave_ui_key:
 		_wave_ui_key = key
-		hud.set_next_wave(st[0], st[1], waves.next_summary())
+		hud.set_next_wave(st[0], st[1], {} if Game.has_challenge("fog") else waves.next_summary())
 
 ## Ends the current run now ("Give up" in the pause menu; debug tools use won = true).
 func end_run(won: bool) -> void:
@@ -284,19 +352,33 @@ func _end(won: bool) -> void:
 	_set_build_type("")
 	set_speed(1.0)
 	_refresh_hints()
-	var stars := Defs.stars_for(Game.lives, Game.lives_start) if won else 0
-	if won:
-		Game.record_stars(level["id"], Game.difficulty_id, stars)
 	var n := waves.wave_index
-	var lines := [
-		"%s  ·  %s" % [level["name"], Game.difficulty()["name"]],
-		"Waves survived: %d / %d" % [n if won else maxi(n - 1, 0), waves.total()],
-		"Lives left: %d / %d" % [Game.lives, Game.lives_start],
-		"Enemies defeated: %d   ·   Leaked: %d" % [_stats["kills"], _stats["leaked"]],
-		"Gold earned: %d   ·   Time: %d:%02d" % [Game.gold_earned, int(_run_time) / 60, int(_run_time) % 60],
-	]
-	var has_next := level_index + 1 < Campaign.count() and Game.is_unlocked(level_index + 1)
-	hud.show_end(won, stars, "\n".join(lines), _damage_chart(5), has_next)
+	var survived := n if won else maxi(n - 1, 0)
+	var endless := Game.mode == "endless"
+	var stars := Defs.stars_for(Game.lives, Game.lives_start) if won and not endless else 0
+	var title := ""
+	var lines := ["%s  ·  %s  ·  %s" % [level["name"], Defs.MODES[Game.mode]["name"], Game.difficulty()["name"]]]
+	if endless:
+		var record := Game.record_endless(level["id"], Game.difficulty_id, survived)
+		title = "New record!" if record else "Run over"
+		lines.append("Waves survived: %d   ·   Best: %d" % [survived, Game.best_endless(level["id"], Game.difficulty_id)])
+	elif Game.is_sandbox():
+		title = "Sandbox closed"
+	else:
+		if won:
+			Game.record_stars(level["id"], Game.difficulty_id, stars)
+			Game.record_medals(level["id"], Game.challenges)
+		lines.append("Waves survived: %d / %d" % [survived, waves.total()])
+		lines.append("Lives left: %d / %d" % [Game.lives, Game.lives_start])
+	if not Game.challenges.is_empty() and not Game.is_sandbox():
+		var names := []
+		for id in Game.challenges:
+			names.append(Defs.CHALLENGES[id]["name"])
+		lines.append(("Medals earned: " if won else "Challenges: ") + ", ".join(names))
+	lines.append("Enemies defeated: %d   ·   Leaked: %d" % [_stats["kills"], _stats["leaked"]])
+	lines.append("Gold earned: %d   ·   Time: %d:%02d" % [Game.gold_earned, int(_run_time) / 60, int(_run_time) % 60])
+	var has_next := Game.mode == "campaign" and level_index >= 0 and level_index + 1 < Campaign.count() and Game.is_unlocked(level_index + 1)
+	hud.show_end(won, stars, "\n".join(lines), _damage_chart(5), has_next, title)
 	game_over.emit(won, {"wave": n, "kills": _stats["kills"], "leaked": _stats["leaked"], "stars": stars, "leaked_types": _stats["leaked_types"]})
 
 ## Top towers by damage dealt, for the end screen.
@@ -331,13 +413,23 @@ func _set_paused(on: bool) -> void:
 func _spawn_enemy(type_id: String, wave: int) -> EnemyScript:
 	var e := EnemyScript.new()
 	var def: Dictionary = Defs.ENEMIES[type_id]
+	var spd := float(Game.difficulty()["speed"]) * (float(Defs.CHALLENGES["haste"]["speed"]) if Game.has_challenge("haste") else 1.0)
 	e.setup(type_id, def, Defs.wave_hp_multiplier(Game.difficulty_id, wave, def.get("boss", false)),
-		float(Game.difficulty()["speed"]), waypoints, MeshFactory.enemy(type_id))
+		spd, waypoints, MeshFactory.enemy(type_id))
+	if map.maze:
+		e.route_length = map.path_cells.size() * LevelMap.TILE
 	e.wave = wave
+	if not e.is_boss and type_id != "swarm":
+		_elite_acc += Defs.elite_rate(Game.difficulty_id, wave)
+		if _elite_acc >= 1.0:
+			_elite_acc -= 1.0
+			e.make_elite()
 	e.allies = enemies
 	e.died.connect(_on_enemy_died)
 	e.leaked.connect(_on_enemy_leaked)
 	e.healed_allies.connect(combat.on_enemy_healed)
+	if def.has("sabotage_every"):
+		e.sabotage_requested.connect(_on_sabotage)
 	e.blockers = _barricades
 	enemies.append(e)
 	_world.add_child(e)
@@ -354,9 +446,16 @@ func _on_boss_arrived(boss: EnemyScript) -> void:
 	_seen_enemies[boss.type_id] = true
 	boss.summon_requested.connect(_on_boss_summon)
 	boss.stun_requested.connect(_on_boss_stun)
+	boss.enraged.connect(_on_boss_enraged)
 	hud.banner("BOSS: %s" % boss.def["name"], boss.def["desc"], Color(1.0, 0.4, 0.35))
 	rig.add_shake(0.6)
 	Audio.play("wave_start", 0.7)
+
+func _on_boss_enraged(boss: EnemyScript) -> void:
+	if state != State.PLAYING:
+		return
+	hud.banner("%s is enraged!" % boss.def["name"], "It moves faster and uses its power more often", Color(1.0, 0.35, 0.3))
+	rig.add_shake(0.4)
 
 func _on_boss_summon(boss: EnemyScript, type_id: String, count: int) -> void:
 	if state != State.PLAYING:
@@ -378,6 +477,39 @@ func _on_boss_stun(boss: EnemyScript, radius: float, duration: float) -> void:
 	Audio.play("frost", 0.7)
 	if hit > 0:
 		hud.toast("%d tower%s frozen by the %s!" % [hit, "" if hit == 1 else "s", boss.def["name"]], Color(0.7, 0.9, 1.0))
+
+## A Sapper lobs a bomb at the strongest tower in reach and knocks it out.
+func _on_sabotage(e: EnemyScript, radius: float, duration: float) -> void:
+	if state != State.PLAYING:
+		return
+	var best: TowerScript = null
+	for t in towers.values():
+		if t.is_stunned() or t.attack() == "income":
+			continue
+		var d := Vector2(t.global_position.x - e.global_position.x, t.global_position.z - e.global_position.z).length()
+		if d <= radius and (best == null or t.invested > best.invested):
+			best = t
+	if best == null:
+		return
+	var target := best
+	var bomb := MeshInstance3D.new()
+	bomb.mesh = MeshFactory.projectile("shell")
+	_world.add_child(bomb)
+	var from: Vector3 = e.global_position + Vector3(0, 1.2, 0)
+	var to: Vector3 = target.global_position + Vector3(0, 1.0, 0)
+	bomb.global_position = from
+	var tw := bomb.create_tween()
+	tw.tween_method(func(t: float):
+		if is_instance_valid(bomb):
+			bomb.global_position = from.lerp(to, t) + Vector3(0, sin(t * PI) * 2.5, 0), 0.0, 1.0, 0.6)
+	tw.tween_callback(func():
+		bomb.queue_free()
+		if not is_instance_valid(target) or state != State.PLAYING:
+			return
+		target.stun(duration, true)
+		Effects.explosion(_world, target.global_position + Vector3(0, 0.8, 0), 1.2)
+		Effects.popup(_world, target.global_position + Vector3(0, 2.6, 0), "Disabled!", Color(1.0, 0.55, 0.35), 56)
+		Audio.play("explosion", 1.3))
 
 func _on_enemy_died(e: EnemyScript) -> void:
 	enemies.erase(e)
@@ -420,6 +552,12 @@ func try_build(type_id: String, cell: Vector2i) -> bool:
 	if not map.is_buildable(cell) or towers.has(cell):
 		_deny("Can't build there")
 		return false
+	if _locked_towers().has(type_id):
+		_deny("Limited Arsenal: that tower is off-limits")
+		return false
+	if map.maze and not map.can_block(cell):
+		_deny("That would block the only way to the castle")
+		return false
 	if not Game.spend(Defs.build_cost(type_id)):
 		_deny("Not enough gold")
 		return false
@@ -428,13 +566,24 @@ func try_build(type_id: String, cell: Vector2i) -> bool:
 	t.position = map.cell_to_world(cell) + Vector3(0, map.ground_height(cell), 0)
 	_world.add_child(t)
 	towers[cell] = t
+	if map.maze:
+		map.blocked[cell] = true
+		_reroute()
 	Audio.play("build")
 	Effects.burst(_world, t.position + Vector3(0, 0.2, 0), Palette.DIRT, 10, 3.0, 0.18, 0.5)
 	_refresh_hints()
+	_refresh_build_grid()
 	return true
+
+## No Frills challenge: towers stop at Tier II.
+func _capped(t: TowerScript) -> bool:
+	return Game.has_challenge("tier2") and t.tier >= 1
 
 func try_upgrade(t: TowerScript) -> bool:
 	if t == null or not is_instance_valid(t) or state != State.PLAYING:
+		return false
+	if _capped(t):
+		_deny("No Frills: towers stop at Tier II")
 		return false
 	var cost: int = t.upgrade_cost()
 	if cost < 0:
@@ -450,7 +599,7 @@ func try_upgrade(t: TowerScript) -> bool:
 	return true
 
 func try_specialize(t: TowerScript, spec_id: String) -> bool:
-	if t == null or not is_instance_valid(t) or state != State.PLAYING or not t.needs_spec():
+	if t == null or not is_instance_valid(t) or state != State.PLAYING or not t.needs_spec() or _capped(t):
 		return false
 	if not Game.spend(int(t.def["specs"][spec_id]["cost"])):
 		_deny("Not enough gold")
@@ -468,11 +617,12 @@ func _celebrate_upgrade(t: TowerScript, text: String) -> void:
 	if t == _selected:
 		select_tower(t)
 
-## Full refund until the next wave starts, then SELL_RATIO.
+## Full refund until the next wave starts (except Nightmare), then the difficulty's sell ratio.
 func sell_value(t: TowerScript) -> int:
-	if t.built_phase == waves.wave_index:
+	var d := Game.difficulty()
+	if t.built_phase == waves.wave_index and d["refund_phase"]:
 		return t.invested
-	return int(floor(t.invested * Defs.SELL_RATIO))
+	return int(floor(t.invested * float(d["sell"])))
 
 func _sell_selected() -> void:
 	if _selected == null or state != State.PLAYING:
@@ -482,6 +632,10 @@ func _sell_selected() -> void:
 	Game.refund(value)
 	Audio.play("sell")
 	towers.erase(t.cell)
+	if map.maze:
+		map.blocked.erase(t.cell)
+		_reroute()
+	_refresh_build_grid()
 	Effects.burst(_world, t.global_position + Vector3(0, 0.8, 0), Palette.STONE, 14, 4.0, 0.2, 0.6)
 	Effects.popup(_world, t.global_position + Vector3(0, 2.2, 0), "+%d" % value, Palette.GOLD, 64)
 	select_tower(null)
@@ -505,7 +659,7 @@ func preview_upgrade(on: bool, spec_id: String = "") -> void:
 
 func _refresh_hints() -> void:
 	for t in towers.values():
-		var c: int = t.next_cost()
+		var c: int = -1 if _capped(t) else t.next_cost()
 		t.set_upgrade_hint(state == State.PLAYING and c > 0 and Game.gold >= c)
 
 ## Ability button / hotkey: instant abilities fire at once, aimed ones enter aim mode.
@@ -534,7 +688,7 @@ func _aim_target() -> Array:
 		return [Vector3.ZERO, false]
 	var pos := map.cell_to_world(c)
 	if _aiming == "barricade":
-		var ok := map.char_at(c) == "P"
+		var ok := map.is_path(c) and c != map.start and c != map.end
 		for b in _barricades:
 			if is_instance_valid(b) and b.global_position.distance_to(pos) < 1.0:
 				ok = false
@@ -555,16 +709,33 @@ func _toggle_build(type_id: String) -> void:
 	_set_build_type("" if _build_type == type_id else type_id)
 
 func _set_build_type(type_id: String) -> void:
+	if type_id != "" and _locked_towers().has(type_id):
+		_deny("Limited Arsenal: only %s" % ", ".join(Defs.CHALLENGES["arsenal"]["towers"].map(func(id): return Defs.TOWERS[id]["name"])))
+		type_id = ""
 	if type_id != "" and Game.gold < Defs.build_cost(type_id):
 		_deny("Not enough gold")
 		type_id = ""
 	_build_type = type_id
+	_refresh_build_grid()
 	if type_id != "":
 		select_tower(null)
 		_view.set_ghost_type(type_id)
 	if hud:
 		hud.set_build_mode(type_id)
 	_update_cursor()
+
+## Outlines every free tile while a tower type is picked for building.
+func _refresh_build_grid() -> void:
+	if _build_type == "":
+		_view.hide_build_grid()
+		return
+	var tiles := []
+	for y in map.height:
+		for x in map.width:
+			var c := Vector2i(x, y)
+			if map.is_buildable(c) and not towers.has(c):
+				tiles.append([map.cell_to_world(c) + Vector3(0, map.ground_height(c), 0), map.is_high(c)])
+	_view.show_build_grid(tiles)
 
 ## Ghost + range while building; tile highlight over towers otherwise.
 func _update_cursor() -> void:
@@ -579,7 +750,7 @@ func _update_cursor() -> void:
 		return
 	_view.hide_aim()
 	if _build_type != "" and on_map:
-		var ok := map.is_buildable(_hover) and not towers.has(_hover)
+		var ok := map.is_buildable(_hover) and not towers.has(_hover) and (not map.maze or map.can_block(_hover))
 		var r := Defs.effective_range(float(Defs.TOWERS[_build_type]["tiers"][0]["range"]), map.is_high(_hover))
 		_view.show_ghost(ground, ok, r)
 		_view.hide_tile()
@@ -611,10 +782,56 @@ func select_tower(t: TowerScript) -> void:
 	hud.card.show_info({
 		"id": t.get_instance_id(), "name": t.display_name(), "level": t.level(), "max_level": 3,
 		"cur": t.stats(), "next": t.next_stats(), "range_cur": t.get_range(), "range_next": t.next_range(),
-		"dealt": t.damage_dealt, "upgrade_cost": t.upgrade_cost(), "specs": t.spec_options(), "gold": Game.gold,
+		"dealt": t.damage_dealt, "upgrade_cost": -1 if _capped(t) else t.upgrade_cost(),
+		"specs": [] if _capped(t) else t.spec_options(), "gold": Game.gold,
 		"sell_value": sell_value(t), "target": t.target_mode, "targeting": t.uses_targeting(),
 		"damage_type": t.def["damage_type"], "hits_air": t.hits_air(), "high": t.high,
 	})
+
+# ---------------------------------------------------------------- labyrinth & sandbox
+
+## Labyrinth: recompute the route after a tower was built or sold, and send every ground
+## enemy along its own new shortest way from where it stands.
+func _reroute() -> void:
+	map.reroute()
+	waypoints = map.waypoints()
+	_update_route_view()
+	var total_len := map.path_cells.size() * LevelMap.TILE
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead and not e.flying:
+			var cells := map.solve(map.world_to_cell(e.global_position))
+			if cells.size() >= 1:
+				e.follow_route(map.route_waypoints(cells, e.global_position), total_len)
+
+func _update_route_view() -> void:
+	if _view == null:
+		return
+	if map.maze:
+		_view.show_route(waypoints)
+	else:
+		_view.hide_route()
+
+func _sandbox_spawn(type_id: String, count: int, wave: int) -> void:
+	if state != State.PLAYING or not Game.is_sandbox():
+		return
+	for i in count:
+		_sandbox_queue.append([type_id, wave])
+
+func _update_sandbox(delta: float) -> void:
+	_sandbox_t -= delta
+	if _sandbox_t > 0.0 or _sandbox_queue.is_empty():
+		return
+	_sandbox_t = 0.35
+	var next: Array = _sandbox_queue.pop_front()
+	abilities.wave = int(next[1])
+	_spawn_enemy(next[0], int(next[1]))
+
+func _sandbox_clear() -> void:
+	_sandbox_queue.clear()
+	for e in enemies.duplicate():
+		if is_instance_valid(e) and not e.dead:
+			e.vanish()
+	enemies.clear()
 
 func _on_gold_changed(v: int) -> void:
 	hud.set_gold(v)
@@ -665,6 +882,10 @@ func _update_inspector() -> void:
 		return
 	var e := _hover_enemy
 	var traits := []
+	if e.elite:
+		traits.append("ELITE: double health")
+	if e.enrage:
+		traits.append("ENRAGED")
 	if e.armor > 0.0:
 		traits.append("Armor %d%%" % roundi(e.armor * 100))
 	if e.magic_resist > 0.0:

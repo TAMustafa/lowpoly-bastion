@@ -135,22 +135,88 @@ static func terrain(map: LevelMap, biome: Dictionary) -> ArrayMesh:
 			var c := Vector2i(x, y)
 			var p := map.cell_to_world(c)
 			var ch := map.char_at(c)
+			var rng := RandomNumberGenerator.new()
+			rng.seed = x * 7919 + y * 104729 + 17
 			match ch:
 				"P", "S", "E":
-					b.add(box(t, 0.3, t), xf(p + Vector3(0, -0.23, 0)), biome["path"], 0.0, 0.04)
+					_road_tile(b, map, c, p, biome, rng)
 				"W":
-					b.add(box(t, 0.2, t), xf(p + Vector3(0, -0.42, 0)), biome["water"], 0.0, 0.03)
+					b.add(box(t, 0.1, t), xf(p + Vector3(0, -0.27, 0)), biome["water"], 0.0, 0.02)
+					if rng.randf() < 0.3:
+						b.add(box(0.5, 0.02, 0.06), xf(p + Vector3(rng.randf_range(-0.5, 0.5), -0.21, rng.randf_range(-0.6, 0.6))), biome["water"].lightened(0.35), 0.0, 0.0)
 				"H":
-					b.add(box(t - 0.08, 1.0, t - 0.08), xf(p), biome["high"], 0.0, 0.05)
-					b.add(box(t - 0.02, 0.6, t - 0.02), xf(p + Vector3(0, -0.4, 0)), biome["dirt"], 0.0, 0.05)
+					# Raised plateau: bevelled top on a cliff with a darker rock band.
+					var top: Color = biome["high"].lightened(rng.randf_range(-0.03, 0.05))
+					b.add(box(t - 0.06, 0.18, t - 0.06), xf(p + Vector3(0, 0.41, 0)), top, 0.0, 0.03)
+					b.add(box(t - 0.2, 0.06, t - 0.2), xf(p + Vector3(0, 0.52, 0)), top.lightened(0.06), 0.0, 0.02)
+					b.add(box(t - 0.02, 0.5, t - 0.02), xf(p + Vector3(0, 0.07, 0)), biome["rock"], 0.0, 0.08)
+					b.add(box(t, 0.12, t), xf(p + Vector3(0, -0.12, 0)), biome["rock_dark"], 0.0, 0.06)
+					b.add(box(t - 0.02, 0.35, t - 0.02), xf(p + Vector3(0, -0.38, 0)), biome["dirt"], 0.0, 0.05)
+					if rng.randf() < 0.35:
+						_ground_detail(b, p + Vector3(0, 0.55, 0), biome, rng)
 				_:
-					var col: Color = biome["grass_a"] if (x + y) % 2 == 0 else biome["grass_b"]
-					b.add(box(t - 0.08, 0.4, t - 0.08), xf(p + Vector3(0, -0.2, 0)), col, 0.0, 0.04)
+					# Bevelled ground tile with a little natural color variation (no checkerboard).
+					var col: Color = biome["grass_a"].lerp(biome["grass_b"], rng.randf())
+					col = col.lightened(rng.randf_range(-0.02, 0.04))
+					b.add(box(t - 0.06, 0.32, t - 0.06), xf(p + Vector3(0, -0.24, 0)), col.darkened(0.12), 0.0, 0.03)
+					b.add(box(t - 0.2, 0.1, t - 0.2), xf(p + Vector3(0, -0.04, 0)), col, 0.0, 0.03)
+					if ch == "." and rng.randf() < 0.42:
+						_ground_detail(b, p + Vector3(0, 0.01, 0), biome, rng)
 			if ch == "T":
 				_add_props(b, p, x * 31 + y * 17, biome)
 			elif ch == "R":
 				_add_rock(b, p, x * 13 + y * 7, biome)
 	return b.commit()
+
+## A road tile: sunken packed earth, a few flat cobbles, and a raised curb on every side that
+## borders open ground (so the road reads clearly from any camera angle).
+static func _road_tile(b: Builder, map: LevelMap, c: Vector2i, p: Vector3, biome: Dictionary, rng: RandomNumberGenerator) -> void:
+	var t := LevelMap.TILE
+	var road: Color = biome["path"]
+	b.add(box(t, 0.3, t), xf(p + Vector3(0, -0.27, 0)), road.darkened(0.05), 0.0, 0.03)
+	for i in rng.randi_range(3, 5):
+		var off := Vector3(rng.randf_range(-0.65, 0.65), -0.11, rng.randf_range(-0.65, 0.65))
+		var w := rng.randf_range(0.28, 0.46)
+		b.add(box(w, 0.05, w * rng.randf_range(0.7, 1.0)), xf(p + off, Vector3(0, rng.randf() * PI, 0)),
+			road.lightened(rng.randf_range(0.04, 0.12)), 0.0, 0.04)
+	for d in LevelMap.DIRS:
+		var n: Vector2i = c + d
+		if map.is_path(n) or not map.in_bounds(n) or map.char_at(n) == "W":
+			continue
+		var along := Vector3(absf(float(d.y)), 0, absf(float(d.x)))
+		var size := along * (t - 0.04) + Vector3(absf(float(d.x)), 0, absf(float(d.y))) * 0.16 + Vector3(0, 0.14, 0)
+		b.add(box(size.x, size.y, size.z), xf(p + Vector3(d.x, 0, d.y) * (t * 0.5 - 0.08) + Vector3(0, -0.08, 0)),
+			biome["dirt"].lightened(0.08), 0.0, 0.05)
+
+## Small, low decorations scattered on open tiles: grass tufts and flowers, pebbles and dry
+## shrubs, snow lumps and ice shards. Kept tiny so towers sit on top of them cleanly.
+static func _ground_detail(b: Builder, p: Vector3, biome: Dictionary, rng: RandomNumberGenerator) -> void:
+	var leaves: Array = biome["leaf"]
+	for i in rng.randi_range(1, 3):
+		var q := p + Vector3(rng.randf_range(-0.7, 0.7), 0, rng.randf_range(-0.7, 0.7))
+		match biome["prop"]:
+			"cactus":
+				if rng.randf() < 0.6:
+					b.add(ball(rng.randf_range(0.07, 0.13), 5, 3), xf(q + Vector3(0, 0.03, 0), Vector3(0, rng.randf() * PI, 0), Vector3(1, 0.6, 1)),
+						biome["rock"].lightened(0.1), 0.03, 0.06)
+				else:
+					for k in 3:
+						b.add(cyl(0.0, 0.03, 0.22, 3), xf(q + Vector3(0, 0.1, 0), Vector3(rng.randf_range(-0.6, 0.6), 0, rng.randf_range(-0.6, 0.6))),
+							Color(0.7, 0.6, 0.35), 0.0, 0.05)
+			"pine":
+				if rng.randf() < 0.55:
+					b.add(ball(rng.randf_range(0.12, 0.2), 5, 3), xf(q, Vector3.ZERO, Vector3(1.3, 0.45, 1.0)), Color(0.98, 0.99, 1.0), 0.04, 0.03)
+				else:
+					b.add(cyl(0.0, 0.06, rng.randf_range(0.2, 0.34), 4), xf(q + Vector3(0, 0.1, 0), Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3))),
+						Color(0.7, 0.88, 0.98), 0.0, 0.04)
+			_:
+				var leaf: Color = leaves[rng.randi_range(0, leaves.size() - 1)]
+				for k in 3:
+					b.add(cyl(0.0, 0.035, rng.randf_range(0.16, 0.26), 3), xf(q + Vector3(0, 0.08, 0), Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5))),
+						leaf.lightened(0.15), 0.0, 0.05)
+				if rng.randf() < 0.35:
+					var petal: Color = [Color(1.0, 0.95, 0.5), Color(1.0, 0.6, 0.7), Color(0.95, 0.95, 1.0)][rng.randi_range(0, 2)]
+					b.add(ball(0.06, 5, 3), xf(q + Vector3(0.12, 0.17, 0.05)), petal, 0.0, 0.0)
 
 static func _add_props(b: Builder, p: Vector3, seed_val: int, biome: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -486,6 +552,21 @@ static func enemy(type_id: String) -> ArrayMesh:
 					# Swept triangular wing: a flattened 3-sided cone pointing outward.
 					b.add(cyl(0.0, 0.55, 1.3, 3), xf(Vector3(sx * 0.85, 0.9, 0.05), Vector3(0, 0, -sx * PI * 0.5), Vector3(1.0, 1.0, 0.12)), Color(0.32, 0.52, 0.8), 0.0, 0.06)
 				_eyes(b, 0.85, 1.05, 0.12, 0.07)
+			"sapper":
+				b.add(ball(0.4, 6, 4), xf(Vector3(0, 0.62, 0), Vector3.ZERO, Vector3(1.0, 1.0, 0.9)), col, 0.04)
+				b.add(ball(0.27, 6, 3), xf(Vector3(0, 1.1, 0.06)), col.lightened(0.15), 0.02)
+				b.add(cyl(0.3, 0.3, 0.1, 8), xf(Vector3(0, 1.3, 0.04)), P.IRON)
+				b.add(cyl(0.12, 0.2, 0.22, 6), xf(Vector3(0, 1.42, 0.04)), P.IRON.lightened(0.15))
+				b.add(box(0.42, 0.1, 0.06), xf(Vector3(0, 1.13, 0.3)), P.BLACK, 0.0, 0.0)
+				b.add(box(0.12, 0.08, 0.04), xf(Vector3(0.1, 1.13, 0.33)), Color(1.0, 0.75, 0.2), 0.0, 0.0)
+				b.add(box(0.12, 0.08, 0.04), xf(Vector3(-0.1, 1.13, 0.33)), Color(1.0, 0.75, 0.2), 0.0, 0.0)
+				# Backpack of bombs with a lit fuse.
+				b.add(box(0.55, 0.5, 0.3), xf(Vector3(0, 0.75, -0.42)), P.WOOD_DARK)
+				for sx in [-1.0, 1.0]:
+					b.add(ball(0.17, 6, 4), xf(Vector3(sx * 0.16, 1.08, -0.45)), P.BLACK, 0.0, 0.03)
+				b.add(cyl(0.02, 0.02, 0.2, 4), xf(Vector3(0.16, 1.3, -0.45)), P.WOOD)
+				b.add(ball(0.06, 5, 3), xf(Vector3(0.16, 1.42, -0.45)), Color(1.0, 0.6, 0.15), 0.0, 0.0)
+				_feet(b, col, 0.18, 0.14, 0.26)
 			"ghost":
 				b.add(cyl(0.12, 0.5, 1.1, 7), xf(Vector3(0, 0.75, 0)), col, 0.08)
 				b.add(ball(0.38, 7, 4), xf(Vector3(0, 1.35, 0)), col.lightened(0.1), 0.03)
@@ -501,6 +582,40 @@ static func enemy(type_id: String) -> ArrayMesh:
 				_eyes(b, 1.12, 0.33, 0.1, 0.09)
 				_feet(b, col, 0.18, 0.12, 0.25)
 		return b.commit())
+
+## Gold crown floating over Elite enemies.
+static func elite_crown() -> ArrayMesh:
+	return _cached("elite_crown", func():
+		var b := builder()
+		b.add(cyl(0.26, 0.26, 0.12, 8), xf(Vector3(0, 0, 0)), P.GOLD, 0.0, 0.0)
+		for k in 5:
+			var a := TAU * k / 5.0
+			b.add(cyl(0.0, 0.07, 0.22, 4), xf(Vector3(cos(a) * 0.22, 0.15, sin(a) * 0.22)), P.GOLD, 0.0, 0.0)
+		b.add(ball(0.06, 5, 3), xf(Vector3(0, 0.08, 0.27)), Color(0.95, 0.2, 0.25), 0.0, 0.0)
+		var out := b.commit()
+		var m := material().duplicate() as StandardMaterial3D
+		m.emission_enabled = true
+		m.emission = Color(1.0, 0.7, 0.15)
+		m.emission_energy_multiplier = 0.6
+		out.surface_set_material(0, m)
+		return out)
+
+## Glowing red ring under Elite enemies.
+static func elite_ring() -> ArrayMesh:
+	return _cached("elite_ring", func():
+		var t := TorusMesh.new()
+		t.inner_radius = 0.55
+		t.outer_radius = 0.68
+		t.rings = 12
+		t.ring_segments = 3
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = Color(1.0, 0.3, 0.2, 0.7)
+		var out := ArrayMesh.new()
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, t.surface_get_arrays(0))
+		out.surface_set_material(0, m)
+		return out)
 
 static func _eyes(b: Builder, y: float, z: float, spread: float, size: float) -> void:
 	for sx in [-1.0, 1.0]:
@@ -642,6 +757,53 @@ static func ghost_material(ok: bool) -> StandardMaterial3D:
 		m.albedo_color = Color(0.4, 1.0, 0.5, 0.45) if ok else Color(1.0, 0.3, 0.3, 0.45)
 		_cache[key] = m
 	return _cache[key]
+
+## Square outline marking a free build tile (instanced; per-instance color via MultiMesh).
+static func tile_frame() -> ArrayMesh:
+	return _cached("tile_frame", func():
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var h := LevelMap.TILE * 0.5 - 0.16
+		var w := 0.1
+		for side in 4:
+			var basis := Basis(Vector3.UP, side * PI * 0.5)
+			var quad := [Vector3(-h, 0, -h), Vector3(h, 0, -h), Vector3(h - w, 0, -h + w), Vector3(-h + w, 0, -h + w)]
+			for idx in [0, 1, 2, 0, 2, 3]:
+				st.set_normal(Vector3.UP)
+				st.set_color(Color.WHITE)
+				st.add_vertex(basis * quad[idx])
+		# Faint fill so the whole tile reads as available.
+		var f := h - w
+		for v in [Vector3(-f, 0, -f), Vector3(f, 0, -f), Vector3(f, 0, f), Vector3(-f, 0, -f), Vector3(f, 0, f), Vector3(-f, 0, f)]:
+			st.set_normal(Vector3.UP)
+			st.set_color(Color(1, 1, 1, 0.22))
+			st.add_vertex(v)
+		var mesh := st.commit()
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.vertex_color_use_as_albedo = true
+		mesh.surface_set_material(0, mat)
+		return mesh)
+
+## Flat chevron used to draw the enemy route in Labyrinth mode (points along +Z).
+static func route_chevron() -> ArrayMesh:
+	return _cached("route_chevron", func():
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var pts := [Vector3(-0.35, 0, -0.15), Vector3(0, 0, 0.2), Vector3(0.35, 0, -0.15), Vector3(0.35, 0, 0.05), Vector3(0, 0, 0.4), Vector3(-0.35, 0, 0.05)]
+		for idx in [0, 1, 5, 1, 4, 5, 1, 2, 4, 2, 3, 4]:
+			st.set_normal(Vector3.UP)
+			st.add_vertex(pts[idx])
+		var mesh := st.commit()
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.albedo_color = Color(1.0, 0.92, 0.7, 0.75)
+		mesh.surface_set_material(0, mat)
+		return mesh)
 
 static func tile_highlight() -> ArrayMesh:
 	return _cached("tile_hl", func():

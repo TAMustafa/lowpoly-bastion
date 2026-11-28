@@ -14,6 +14,8 @@ var waves: Array = []
 var wave_index := 0       ## number of waves started so far
 var spawning := false
 var break_timer := -1.0   ## > 0 while counting down to an automatic next wave
+## Endless mode: when set, called with a wave number (1-based) to generate waves on demand.
+var generator := Callable()
 
 var _spawner := WaveSpawner.new()
 var _remaining := {}
@@ -21,17 +23,30 @@ var _totals := {}
 var _preview_for := -1
 var _preview := ""
 
-func _init(level_waves: Array) -> void:
-	waves = level_waves
+func _init(level_waves: Array, wave_generator: Callable = Callable()) -> void:
+	waves = level_waves.duplicate()
+	generator = wave_generator
+	_extend()
 
+func is_endless() -> bool:
+	return generator.is_valid()
+
+## Number of waves (-1 in endless mode).
 func total() -> int:
-	return waves.size()
+	return -1 if is_endless() else waves.size()
+
+## Endless: keep at least the current and the next wave generated.
+func _extend() -> void:
+	if not is_endless():
+		return
+	while waves.size() < wave_index + 2:
+		waves.append(generator.call(waves.size() + 1))
 
 func can_call_next() -> bool:
-	return not spawning and wave_index < total()
+	return not spawning and wave_index < waves.size()
 
 func all_waves_spawned() -> bool:
-	return wave_index >= total() and not spawning
+	return not is_endless() and wave_index >= waves.size() and not spawning
 
 ## Starts the next wave now. Returns the seconds that were left on the break timer
 ## (the caller turns that into an early-call bonus); 0 when nothing was skipped.
@@ -48,7 +63,7 @@ func update(delta: float) -> void:
 			spawn_requested.emit(type_id, wave_index)
 		if _spawner.finished:
 			spawning = false
-			if wave_index < total():
+			if wave_index < waves.size():
 				break_timer = Defs.BREAK_TIME
 	elif break_timer > 0.0:
 		break_timer -= delta
@@ -68,7 +83,7 @@ func unit_done(wave: int) -> void:
 
 ## {enemy_type: count} for the upcoming wave; empty after the last wave.
 func next_summary() -> Dictionary:
-	return {} if wave_index >= total() else WaveSpawner.summary(waves[wave_index])
+	return {} if wave_index >= waves.size() else WaveSpawner.summary(waves[wave_index])
 
 ## Share of the latest wave's units already killed or leaked (0..1).
 func progress() -> float:
@@ -81,7 +96,7 @@ func wave_active() -> bool:
 
 ## "Next: 6 Grunt, 4 Runner" for the upcoming wave (cached per wave).
 func preview_text() -> String:
-	if wave_index >= total():
+	if wave_index >= waves.size():
 		return ""
 	if _preview_for != wave_index:
 		_preview_for = wave_index
@@ -98,11 +113,11 @@ func status() -> Array:
 		return ["Start Wave 1  [Space]", true]
 	if spawning:
 		return ["Wave %d incoming…" % wave_index, false]
-	if wave_index >= total():
+	if wave_index >= waves.size():
 		return ["Final wave!", false]
 	if break_timer <= 0.0:
 		return ["Start Wave %d  [Space]" % (wave_index + 1), true]
-	return ["Next wave in %ds  ·  +%dg early" % [ceili(break_timer), Defs.early_call_bonus(break_timer)], true]
+	return ["Next wave in %ds  ·  +%dg early" % [maxi(ceili(break_timer), 0), Defs.early_call_bonus(break_timer)], true]
 
 func _begin_next() -> void:
 	break_timer = -1.0
@@ -112,4 +127,5 @@ func _begin_next() -> void:
 	_totals[wave_index] = _remaining[wave_index]
 	_spawner.start(groups)
 	spawning = true
+	_extend()
 	wave_started.emit(wave_index)

@@ -107,38 +107,41 @@ const TOWERS := {
 
 ## Enemy flags: flying, phasing, burrowing, heal_radius/heal_hps, split_type/split_count.
 const ENEMIES := {
-	"grunt": {"threat": 1.0, "interval": 0.8, "name": "Grunt", "hp": 60.0, "speed": 2.2, "armor": 0.0, "magic_resist": 0.0, "bounty": 5, "lives": 1, "scale": 1.0,
+	"grunt": {"threat": 1.0, "interval": 0.8, "name": "Grunt", "hp": 60.0, "speed": 2.42, "armor": 0.0, "magic_resist": 0.0, "bounty": 5, "lives": 1, "scale": 1.0,
 		"desc": "Plain foot soldier."},
-	"runner": {"threat": 0.8, "interval": 0.45, "name": "Runner", "hp": 34.0, "speed": 4.0, "armor": 0.0, "magic_resist": 0.0, "bounty": 4, "lives": 1, "scale": 0.85,
+	"runner": {"threat": 0.8, "interval": 0.45, "name": "Runner", "hp": 34.0, "speed": 4.4, "armor": 0.0, "magic_resist": 0.0, "bounty": 4, "lives": 1, "scale": 0.85,
 		"desc": "Fast and fragile."},
-	"brute": {"threat": 4.0, "interval": 2.2, "name": "Brute", "hp": 240.0, "speed": 1.35, "armor": 0.5, "magic_resist": 0.0, "bounty": 14, "lives": 2, "scale": 1.3,
+	"brute": {"threat": 4.0, "interval": 2.2, "name": "Brute", "hp": 240.0, "speed": 1.49, "armor": 0.5, "magic_resist": 0.0, "bounty": 14, "lives": 2, "scale": 1.3,
 		"desc": "Heavy armor halves physical damage. Use magic."},
-	"swarm": {"threat": 0.3, "interval": 0.25, "name": "Swarmling", "hp": 14.0, "speed": 3.2, "armor": 0.0, "magic_resist": 0.0, "bounty": 2, "lives": 1, "scale": 0.55,
+	"swarm": {"threat": 0.3, "interval": 0.25, "name": "Swarmling", "hp": 14.0, "speed": 3.52, "armor": 0.0, "magic_resist": 0.0, "bounty": 2, "lives": 1, "scale": 0.55,
 		"desc": "Comes in packs. Splash and fire excel."},
-	"shield": {"threat": 3.0, "interval": 1.4, "name": "Shieldbearer", "hp": 160.0, "speed": 1.8, "armor": 0.2, "magic_resist": 0.75, "bounty": 10, "lives": 1, "scale": 1.1,
+	"shield": {"threat": 3.0, "interval": 1.4, "name": "Shieldbearer", "hp": 160.0, "speed": 1.98, "armor": 0.2, "magic_resist": 0.75, "bounty": 10, "lives": 1, "scale": 1.1,
 		"desc": "Magic shield resists magic. Use physical damage."},
-	"healer": {"threat": 2.5, "interval": 1.6, "name": "Healer", "hp": 90.0, "speed": 2.0, "armor": 0.0, "magic_resist": 0.2, "bounty": 10, "lives": 1, "scale": 1.0,
+	"healer": {"threat": 2.5, "interval": 1.6, "name": "Healer", "hp": 90.0, "speed": 2.2, "armor": 0.0, "magic_resist": 0.2, "bounty": 10, "lives": 1, "scale": 1.0,
 		"heal_radius": 3.0, "heal_hps": 10.0, "desc": "Heals nearby enemies. Kill it first."},
-	"splitter": {"threat": 3.0, "interval": 1.5, "name": "Splitter", "hp": 140.0, "speed": 1.9, "armor": 0.0, "magic_resist": 0.0, "bounty": 8, "lives": 1, "scale": 1.15,
+	"splitter": {"threat": 3.0, "interval": 1.5, "name": "Splitter", "hp": 140.0, "speed": 2.09, "armor": 0.0, "magic_resist": 0.0, "bounty": 8, "lives": 1, "scale": 1.15,
 		"split_type": "swarm", "split_count": 3, "desc": "Bursts into Swarmlings when killed."},
-	"flyer": {"threat": 1.5, "interval": 0.8, "name": "Flyer", "hp": 45.0, "speed": 2.2, "armor": 0.0, "magic_resist": 0.0, "bounty": 8, "lives": 1, "scale": 0.9,
+	"flyer": {"threat": 1.5, "interval": 0.8, "name": "Flyer", "hp": 45.0, "speed": 2.42, "armor": 0.0, "magic_resist": 0.0, "bounty": 8, "lives": 1, "scale": 0.9,
 		"flying": true, "desc": "Flies straight to the castle. Cannons and fire can't hit it."},
-	"burrower": {"threat": 2.5, "interval": 1.0, "name": "Burrower", "hp": 130.0, "speed": 2.4, "armor": 0.3, "magic_resist": 0.0, "bounty": 9, "lives": 1, "scale": 1.0,
+	"burrower": {"threat": 2.5, "interval": 1.0, "name": "Burrower", "hp": 130.0, "speed": 2.64, "armor": 0.3, "magic_resist": 0.0, "bounty": 9, "lives": 1, "scale": 1.0,
 		"burrowing": true, "desc": "Digs underground where towers can't reach it."},
-	"ghost": {"threat": 2.5, "interval": 1.0, "name": "Ghost", "hp": 100.0, "speed": 2.3, "armor": 0.0, "magic_resist": 0.0, "bounty": 9, "lives": 1, "scale": 1.0,
+	"ghost": {"threat": 2.5, "interval": 1.0, "name": "Ghost", "hp": 100.0, "speed": 2.53, "armor": 0.0, "magic_resist": 0.0, "bounty": 9, "lives": 1, "scale": 1.0,
 		"phasing": true, "desc": "While phased, immune to physical and explosive damage."},
+	"sapper": {"threat": 3.0, "interval": 1.4, "name": "Sapper", "hp": 110.0, "speed": 2.4, "armor": 0.15, "magic_resist": 0.0, "bounty": 10, "lives": 1, "scale": 1.0,
+		"sabotage_radius": 4.5, "sabotage_time": 2.5, "sabotage_every": 6.0,
+		"desc": "Lobs bombs that knock nearby towers out for a few seconds. Kill it before it gets close."},
 	# Bosses — one per biome finale. Lose 8 lives if they reach the castle.
 	"warlord": {"threat": 40.0, "interval": 1.0, "name": "Grunt Warlord", "hp": 2400.0, "speed": 1.0, "armor": 0.4,
 		"magic_resist": 0.0, "bounty": 150, "lives": 8, "scale": 2.2, "boss": true,
-		"summon_type": "grunt", "summon_count": 3, "summon_every": 6.0,
+		"summon_type": "grunt", "summon_count": 4, "summon_every": 5.0, "enrage_at": 0.4,
 		"desc": "Boss. Heavily armored; calls in Grunts every few seconds."},
 	"colossus": {"threat": 60.0, "interval": 1.0, "name": "Sand Colossus", "hp": 4200.0, "speed": 0.8, "armor": 0.3,
 		"magic_resist": 0.3, "bounty": 220, "lives": 8, "scale": 2.4, "boss": true,
-		"aura_radius": 4.0, "aura_reduction": 0.5,
+		"aura_radius": 4.0, "aura_reduction": 0.5, "enrage_at": 0.35,
 		"desc": "Boss. Nearby enemies take 50% less damage. Pull them apart."},
 	"wyrm": {"threat": 70.0, "interval": 1.0, "name": "Frost Wyrm", "hp": 3800.0, "speed": 1.0, "armor": 0.0,
 		"magic_resist": 0.2, "bounty": 300, "lives": 8, "scale": 2.0, "boss": true, "flying": true,
-		"stun_radius": 6.0, "stun_time": 2.5, "stun_every": 11.0,
+		"stun_radius": 6.0, "stun_time": 3.0, "stun_every": 9.0, "enrage_at": 0.4,
 		"desc": "Boss. Flies, and freezes nearby towers in place every few seconds."},
 }
 
@@ -156,21 +159,45 @@ const ABILITIES := {
 
 const DIFFICULTY_ORDER := ["casual", "normal", "hard", "nightmare"]
 
+## elite: share of enemies (ramping up to it by wave 10) that spawn as Elites.
+## sell: sell refund ratio after the build phase; refund_phase: full refund before the next wave.
 const DIFFICULTIES := {
-	"casual": {"name": "Casual", "hp": 0.7, "gold": 1.3, "lives": 30, "speed": 1.0,
-		"desc": "Relaxed. Weaker enemies,\nmore gold, 30 lives."},
-	"normal": {"name": "Normal", "hp": 1.0, "gold": 1.0, "lives": 20, "speed": 1.0,
-		"desc": "The intended challenge.\n20 lives."},
-	"hard": {"name": "Hard", "hp": 1.35, "gold": 0.9, "lives": 10, "speed": 1.1,
-		"desc": "Tougher, faster enemies.\n10 lives."},
-	"nightmare": {"name": "Nightmare", "hp": 1.8, "gold": 0.8, "lives": 1, "speed": 1.15,
-		"desc": "One life.\nNo mistakes."},
+	"casual": {"name": "Casual", "hp": 0.75, "gold": 1.25, "lives": 30, "speed": 1.0, "elite": 0.0,
+		"sell": 0.7, "refund_phase": true, "desc": "Relaxed. Weaker enemies,\nno elites."},
+	"normal": {"name": "Normal", "hp": 1.0, "gold": 1.0, "lives": 20, "speed": 1.0, "elite": 0.08,
+		"sell": 0.7, "refund_phase": true, "desc": "The intended challenge.\nSome elite enemies."},
+	"hard": {"name": "Hard", "hp": 1.2, "gold": 0.9, "lives": 10, "speed": 1.1, "elite": 0.15,
+		"sell": 0.6, "refund_phase": true, "desc": "Faster enemies,\nmore elites."},
+	"nightmare": {"name": "Nightmare", "hp": 1.6, "gold": 0.8, "lives": 1, "speed": 1.15, "elite": 0.25,
+		"sell": 0.5, "refund_phase": false, "desc": "Elites everywhere.\nNo free refunds."},
 }
 
+## Elite variant: tougher, quicker, worth more gold and costs an extra life.
+const ELITE := {"hp": 2.0, "speed": 1.15, "bounty": 2.0, "lives": 1, "scale": 1.18}
+
+## Game modes (menu tabs).
+const MODE_ORDER := ["campaign", "endless", "maze", "sandbox"]
+const MODES := {
+	"campaign": {"name": "Campaign", "desc": "Nine maps across three biomes. Win to unlock the next map and earn stars."},
+	"endless": {"name": "Endless", "desc": "Waves never stop. How far can you get? Boss every 10 waves."},
+	"maze": {"name": "Labyrinth", "desc": "No road: your towers are the walls. Enemies take the shortest way, so build a long maze."},
+	"sandbox": {"name": "Sandbox", "desc": "Unlimited gold, no lives lost. Spawn any enemy and test builds."},
+}
+
+## Challenge modifiers (campaign, endless, labyrinth). Clearing a map with one earns its medal.
+const CHALLENGE_ORDER := ["tier2", "haste", "arsenal", "fog"]
+const CHALLENGES := {
+	"tier2": {"name": "No Frills", "desc": "Towers can't be upgraded past Tier II."},
+	"haste": {"name": "Haste", "desc": "Enemies move 60% faster.", "speed": 1.6},
+	"arsenal": {"name": "Limited Arsenal", "desc": "Only Bolt Tower, Cannon and Frost Spire.", "towers": ["bolt", "cannon", "frost"]},
+	"fog": {"name": "Fog of War", "desc": "No preview of the next wave."},
+}
+
+const SANDBOX_GOLD := 99999
 const SELL_RATIO := 0.7
-const WAVE_HP_GROWTH := 0.12
+const WAVE_HP_GROWTH := 0.16
 const HIGH_GROUND_RANGE_BONUS := 1.15
-const BREAK_TIME := 15.0
+const BREAK_TIME := 12.0
 const EARLY_BONUS_PER_SEC := 1.5
 const CHAIN_JUMP_RANGE := 3.5
 const BURROW_CYCLE := [3.0, 2.0]   ## seconds above ground, seconds below
@@ -189,7 +216,11 @@ static func wave_hp_multiplier(difficulty_id: String, wave_number: int, boss: bo
 	return float(DIFFICULTIES[difficulty_id]["hp"]) * (1.0 + growth * float(maxi(wave_number - 1, 0)))
 
 static func wave_clear_bonus(wave_number: int) -> int:
-	return 15 + 4 * wave_number
+	return 12 + 3 * wave_number
+
+## Share of a wave's enemies that are Elites on this difficulty.
+static func elite_rate(difficulty_id: String, wave_number: int) -> float:
+	return float(DIFFICULTIES[difficulty_id]["elite"]) * clampf(float(wave_number - 2) / 8.0, 0.0, 1.0)
 
 static func early_call_bonus(seconds_left: float) -> int:
 	return int(ceil(maxf(seconds_left, 0.0) * EARLY_BONUS_PER_SEC))

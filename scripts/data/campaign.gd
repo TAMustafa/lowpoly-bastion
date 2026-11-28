@@ -60,7 +60,7 @@ const LEVELS := [
 			"..T...TTT...WW..T...",
 			"...TTTT..T..WW.T.T..",
 		],
-		"gen": {"count": 12, "base": 6.5, "growth": 1.3, "roster": [["grunt", 1], ["runner", 2], ["swarm", 3], ["flyer", 4], ["brute", 5], ["shield", 6], ["healer", 7], ["splitter", 8], ["ghost", 9], ["burrower", 10]]},
+		"gen": {"count": 12, "base": 9.0, "growth": 1.3, "roster": [["grunt", 1], ["runner", 2], ["swarm", 3], ["flyer", 4], ["brute", 5], ["shield", 6], ["healer", 7], ["splitter", 8], ["ghost", 9], ["burrower", 10], ["sapper", 11]]},
 	},
 	{
 		"id": "meadow_hillfort", "name": "Hill Fort", "biome": "meadow", "start_gold": 280,
@@ -80,7 +80,7 @@ const LEVELS := [
 			"R.PPPPPPPPPPPPPPPP..",
 			"....................",
 		],
-		"gen": {"count": 14, "base": 6.5, "growth": 1.28, "boss": "warlord", "roster": [["grunt", 1], ["runner", 1], ["swarm", 2], ["brute", 3], ["flyer", 4], ["shield", 5], ["healer", 6], ["splitter", 7], ["ghost", 8], ["burrower", 9]]},
+		"gen": {"count": 14, "base": 9.0, "growth": 1.28, "boss": "warlord", "roster": [["grunt", 1], ["runner", 1], ["swarm", 2], ["brute", 3], ["flyer", 4], ["shield", 5], ["healer", 6], ["splitter", 7], ["ghost", 8], ["burrower", 9], ["sapper", 9]]},
 	},
 	{
 		"id": "desert_dunes", "name": "Dune Road", "biome": "desert", "start_gold": 300,
@@ -100,7 +100,7 @@ const LEVELS := [
 			"......TT.........WW.",
 			".TT.TT.....TTTT.T...",
 		],
-		"gen": {"count": 14, "base": 6.5, "growth": 1.285, "roster": [["grunt", 1], ["runner", 1], ["swarm", 2], ["brute", 3], ["flyer", 4], ["shield", 5], ["burrower", 6], ["healer", 7], ["splitter", 8], ["ghost", 9]]},
+		"gen": {"count": 14, "base": 9.0, "growth": 1.285, "roster": [["grunt", 1], ["runner", 1], ["swarm", 2], ["brute", 3], ["flyer", 4], ["shield", 5], ["burrower", 6], ["healer", 7], ["splitter", 8], ["ghost", 9], ["sapper", 8]]},
 	},
 	{
 		"id": "desert_canyon", "name": "Canyon Pass", "biome": "desert", "start_gold": 320,
@@ -120,7 +120,7 @@ const LEVELS := [
 			"....T.TT.T..T.T.PPPE",
 			"..T..TT...T..T......",
 		],
-		"gen": {"count": 14, "base": 6.5, "growth": 1.285, "roster": [["grunt", 1], ["runner", 1], ["swarm", 2], ["brute", 3], ["flyer", 3], ["shield", 4], ["burrower", 5], ["healer", 5], ["splitter", 6], ["ghost", 7]]},
+		"gen": {"count": 14, "base": 9.0, "growth": 1.285, "roster": [["grunt", 1], ["runner", 1], ["swarm", 2], ["brute", 3], ["flyer", 3], ["shield", 4], ["burrower", 5], ["healer", 5], ["splitter", 6], ["ghost", 7], ["sapper", 7]]},
 	},
 	{
 		"id": "desert_keep", "name": "Sandstone Keep", "biome": "desert", "start_gold": 340,
@@ -140,7 +140,7 @@ const LEVELS := [
 			"T.............TT.P.T",
 			"T...TTT..T.T.....E..",
 		],
-		"gen": {"count": 15, "base": 6.5, "growth": 1.275, "boss": "colossus", "roster": [["grunt", 1], ["runner", 1], ["swarm", 2], ["brute", 3], ["flyer", 3], ["shield", 4], ["burrower", 4], ["healer", 5], ["splitter", 6], ["ghost", 6]]},
+		"gen": {"count": 15, "base": 9.0, "growth": 1.275, "boss": "colossus", "roster": [["grunt", 1], ["runner", 1], ["swarm", 2], ["brute", 3], ["flyer", 3], ["shield", 4], ["burrower", 4], ["healer", 5], ["splitter", 6], ["ghost", 6], ["sapper", 6]]},
 	},
 	{
 		"id": "frozen_icefall", "name": "Icefall", "biome": "frozen", "start_gold": 340,
@@ -160,7 +160,7 @@ const LEVELS := [
 			"..................TT",
 			".T..T...........T...",
 		],
-		"gen": {"count": 15, "base": 6.5, "growth": 1.28, "roster": [["grunt", 1], ["runner", 1], ["swarm", 1], ["flyer", 3], ["brute", 3], ["shield", 4], ["ghost", 4], ["burrower", 5], ["healer", 5], ["splitter", 6]]},
+		"gen": {"count": 15, "base": 9.0, "growth": 1.28, "roster": [["grunt", 1], ["runner", 1], ["swarm", 1], ["flyer", 3], ["brute", 3], ["shield", 4], ["ghost", 4], ["burrower", 5], ["healer", 5], ["splitter", 6], ["sapper", 6]]},
 	},
 	{
 		"id": "frozen_lake", "name": "Glacier Lake", "biome": "frozen", "start_gold": 360,
@@ -180,7 +180,7 @@ const LEVELS := [
 			".T..........T.......",
 			"T....T..T.T.T..TT..T",
 		],
-		"gen": {"count": 15, "base": 6.5, "growth": 1.28, "roster": [["grunt", 1], ["runner", 1], ["swarm", 2], ["brute", 3], ["flyer", 3], ["shield", 4], ["ghost", 4], ["burrower", 5], ["healer", 6], ["splitter", 6]]},
+		"gen": {"count": 15, "base": 9.0, "growth": 1.28, "roster": [["grunt", 1], ["runner", 1], ["swarm", 2], ["brute", 3], ["flyer", 3], ["shield", 4], ["ghost", 4], ["burrower", 5], ["healer", 6], ["splitter", 6], ["sapper", 5]]},
 	},
 	{
 		"id": "frozen_citadel", "name": "Frost Citadel", "biome": "frozen", "start_gold": 380,
@@ -200,9 +200,79 @@ const LEVELS := [
 			"SPPPPPPPPPPPPPPPPPP.",
 			"....................",
 		],
-		"gen": {"count": 16, "base": 6.5, "growth": 1.265, "boss": "wyrm", "roster": [["grunt", 1], ["runner", 1], ["swarm", 1], ["brute", 2], ["flyer", 3], ["shield", 3], ["ghost", 4], ["burrower", 4], ["healer", 5], ["splitter", 5]]},
+		"gen": {"count": 16, "base": 9.0, "growth": 1.265, "boss": "wyrm", "roster": [["grunt", 1], ["runner", 1], ["swarm", 1], ["brute", 2], ["flyer", 3], ["shield", 3], ["ghost", 4], ["burrower", 4], ["healer", 5], ["splitter", 5], ["sapper", 5]]},
 	},
 ]
+
+## Labyrinth mode: open fields with no road. Your towers are the walls; enemies take the shortest
+## way from S to E (flyers still cut straight across). One map per biome.
+const MAZES := [
+	{
+		"id": "maze_meadow", "name": "Meadow Maze", "biome": "meadow", "start_gold": 480, "maze": true,
+		"layout": [
+			"TT..........T.....TT",
+			"T...................",
+			"....................",
+			"......R.......T.....",
+			"....................",
+			"..T.................",
+			"S..................E",
+			"....................",
+			"..........W.........",
+			".....T....WW........",
+			"....................",
+			"..............R.....",
+			"T..................T",
+			"TT.....T.......T..TT",
+		],
+		"gen": {"count": 15, "base": 9.0, "growth": 1.27, "roster": [["grunt", 1], ["runner", 1], ["swarm", 2], ["brute", 3], ["flyer", 4], ["shield", 5], ["healer", 6], ["splitter", 7], ["ghost", 8], ["burrower", 9], ["sapper", 10]]},
+	},
+	{
+		"id": "maze_desert", "name": "Sand Labyrinth", "biome": "desert", "start_gold": 500, "maze": true,
+		"layout": [
+			"..T.......S.....T...",
+			"....................",
+			"...R................",
+			"..........HH........",
+			"......T...HH....R...",
+			"....................",
+			"..R..............T..",
+			"....................",
+			"........R...........",
+			"...HH...........HH..",
+			"...HH...............",
+			"..........T.........",
+			"....................",
+			".T.......E.......T..",
+		],
+		"gen": {"count": 15, "base": 9.0, "growth": 1.275, "boss": "colossus", "roster": [["grunt", 1], ["runner", 1], ["swarm", 2], ["brute", 3], ["flyer", 3], ["shield", 4], ["burrower", 5], ["healer", 5], ["splitter", 6], ["ghost", 7], ["sapper", 8]]},
+	},
+	{
+		"id": "maze_frozen", "name": "Frozen Maze", "biome": "frozen", "start_gold": 520, "maze": true,
+		"layout": [
+			"T..................T",
+			"S...................",
+			"....................",
+			"......T......R......",
+			"...........WW.......",
+			"..R........WW.......",
+			"......H.............",
+			"......H......T......",
+			"....................",
+			"..T.........R.......",
+			"....................",
+			"..........T.........",
+			"...................E",
+			"T..................T",
+		],
+		"gen": {"count": 16, "base": 9.0, "growth": 1.265, "boss": "wyrm", "roster": [["grunt", 1], ["runner", 1], ["swarm", 1], ["brute", 2], ["flyer", 3], ["shield", 3], ["ghost", 4], ["burrower", 4], ["healer", 5], ["splitter", 5], ["sapper", 6]]},
+	},
+]
+
+## Endless mode roster: when each type joins (bosses rotate in every 10th wave).
+const ENDLESS_ROSTER := [["grunt", 1], ["runner", 2], ["swarm", 3], ["flyer", 4], ["brute", 5], ["shield", 6],
+	["healer", 7], ["splitter", 8], ["ghost", 9], ["burrower", 10], ["sapper", 11]]
+const ENDLESS_BOSSES := ["warlord", "colossus", "wyrm"]
 
 static var _wave_cache := {}
 
@@ -226,6 +296,21 @@ static func waves(lvl: Dictionary) -> Array:
 	if not _wave_cache.has(id):
 		_wave_cache[id] = WaveGenerator.generate(id, lvl["gen"])
 	return _wave_cache[id]
+
+## Labyrinth map by index.
+static func maze(index: int) -> Dictionary:
+	return MAZES[clampi(index, 0, MAZES.size() - 1)]
+
+## Any map (campaign or Labyrinth) by id; empty if unknown.
+static func find(level_id: String) -> Dictionary:
+	for lvl in LEVELS + MAZES:
+		if lvl["id"] == level_id:
+			return lvl
+	return {}
+
+## Endless wave `n` on a map (deterministic per map and wave).
+static func endless_wave(level_id: String, n: int) -> Array:
+	return WaveGenerator.endless_wave(level_id, n, ENDLESS_ROSTER, ENDLESS_BOSSES)
 
 static func boss_of(lvl: Dictionary) -> String:
 	return String(lvl.get("gen", {}).get("boss", ""))

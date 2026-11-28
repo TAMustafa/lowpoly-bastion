@@ -39,6 +39,7 @@ func _init() -> void:
 	_test_tower_data()
 	_test_meshes()
 	_test_campaign()
+	_test_modes()
 	print("\n%d passed, %d failed" % [passed, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -129,6 +130,9 @@ func _test_targeting() -> void:
 func _test_economy() -> void:
 	check(Defs.early_call_bonus(10.0) == 15, "early call bonus")
 	check(Defs.early_call_bonus(-1.0) == 0, "no negative bonus")
+	check(Defs.elite_rate("casual", 12) == 0.0, "no elites on casual")
+	check(Defs.elite_rate("normal", 1) == 0.0 and Defs.elite_rate("normal", 10) > 0.0, "elites ramp in on normal")
+	check(Defs.elite_rate("nightmare", 12) > Defs.elite_rate("hard", 12), "more elites on harder difficulties")
 	check(Defs.stars_for(20, 20) == 3 and Defs.stars_for(12, 20) == 2 and Defs.stars_for(3, 20) == 1, "star thresholds")
 	check(Defs.stars_for(0, 20) == 0, "no stars on defeat")
 	check(approx(Defs.wave_hp_multiplier("normal", 1), 1.0), "wave 1 hp multiplier")
@@ -207,7 +211,7 @@ func _test_tower_data() -> void:
 		check(d["specs"].size() == 2, "%s has two specializations" % id)
 		for tier in d["tiers"]:
 			check(tier.has("cost") and tier.has("range") and tier.has("rate"), "%s tiers have cost/range/rate" % id)
-	check(Defs.ENEMIES.size() == 13, "ten enemy types plus three bosses")
+	check(Defs.ENEMIES.size() == 14, "eleven enemy types plus three bosses")
 	var seen := {}
 	for lvl in Campaign.LEVELS:
 		for w in Campaign.waves(lvl):
@@ -273,3 +277,43 @@ func _test_campaign() -> void:
 		var need := int(Defs.ABILITIES[id]["unlock_stars"])
 		check(need >= last and need <= Campaign.count() * 3, "%s unlocks at %d stars" % [id, need])
 		last = need
+
+func _test_modes() -> void:
+	# Labyrinth routing.
+	var m := LevelMap.new()
+	check(m.load_layout(["S...E", ".....", "....."], true), "open maze field loads")
+	check(m.path_cells.size() == 5 and m.is_path(Vector2i(2, 0)), "maze route goes straight across (%d)" % m.path_cells.size())
+	check(m.can_block(Vector2i(2, 0)), "blocking one tile leaves a detour")
+	m.blocked[Vector2i(2, 0)] = true
+	check(m.reroute() and m.path_cells.size() == 7 and not m.is_path(Vector2i(2, 0)), "route detours around a tower (%d)" % m.path_cells.size())
+	m.blocked[Vector2i(2, 1)] = true
+	check(not m.can_block(Vector2i(2, 2)), "a full wall is refused")
+	check(not m.can_block(m.start) and not m.can_block(m.end), "spawn and castle can't be walled")
+	check(m.solve(Vector2i(2, 1)).size() > 0, "an enemy standing on a new wall still finds a way out")
+	for lvl in Campaign.MAZES:
+		var mm := LevelMap.new()
+		check(mm.load_layout(lvl["layout"], true), "%s: maze loads with a route" % lvl["id"])
+		check(Campaign.waves(lvl).size() >= 12, "%s: has waves" % lvl["id"])
+		check(Campaign.find(lvl["id"]) == lvl, "%s: findable by id" % lvl["id"])
+	# Endless.
+	var w1 := Campaign.endless_wave("meadow", 1)
+	var w30 := Campaign.endless_wave("meadow", 30)
+	check(w1 == Campaign.endless_wave("meadow", 1), "endless waves are deterministic")
+	check(WaveGenerator.threat(w30) > 10.0 * WaveGenerator.threat(w1), "endless waves escalate")
+	var has_boss := false
+	for g in Campaign.endless_wave("meadow", 10):
+		has_boss = has_boss or Defs.ENEMIES[g["type"]].get("boss", false)
+	check(has_boss, "endless wave 10 has a boss")
+	var d := WaveDirector.new([], func(n): return Campaign.endless_wave("meadow", n))
+	check(d.is_endless() and d.total() == -1 and d.waves.size() == 2, "endless director pre-generates the next wave")
+	for i in 3:
+		d.call_next()
+		d.update(100.0)
+	check(d.wave_index == 3 and d.waves.size() >= 5 and not d.all_waves_spawned(), "endless never runs out of waves")
+	# Challenges and modes.
+	for id in Defs.CHALLENGE_ORDER:
+		check(Defs.CHALLENGES.has(id), "challenge %s defined" % id)
+	for id in Defs.CHALLENGES["arsenal"]["towers"]:
+		check(Defs.TOWERS.has(id), "arsenal tower %s exists" % id)
+	for id in Defs.MODE_ORDER:
+		check(Defs.MODES.has(id), "mode %s defined" % id)

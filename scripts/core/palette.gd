@@ -36,7 +36,7 @@ const ENEMY_COLORS := {
 	"swarm": Color(0.45, 0.62, 0.25), "shield": Color(0.35, 0.45, 0.75),
 	"healer": Color(0.35, 0.75, 0.5), "splitter": Color(0.85, 0.35, 0.7),
 	"flyer": Color(0.42, 0.3, 0.55), "burrower": Color(0.55, 0.4, 0.3),
-	"ghost": Color(0.85, 0.9, 0.98),
+	"ghost": Color(0.85, 0.9, 0.98), "sapper": Color(0.35, 0.58, 0.56),
 	"warlord": Color(0.82, 0.25, 0.22), "colossus": Color(0.86, 0.66, 0.42), "wyrm": Color(0.55, 0.78, 0.95),
 }
 

@@ -17,7 +17,16 @@ const TEXT := Color(0.95, 0.96, 0.98)
 const RADIUS := 16
 const PAD := 16
 
+const DAMAGE_COLORS := {
+	"physical": Color(0.72, 0.78, 0.86), "explosive": Color(1.0, 0.58, 0.25), "ice": Color(0.45, 0.85, 1.0),
+	"magic": Color(0.72, 0.5, 1.0), "fire": Color(1.0, 0.38, 0.25), "": Color(0.98, 0.76, 0.2),
+}
+
 static var _bold: SystemFont
+
+## Signature color of a damage type (support towers use the gold accent).
+static func damage_color(damage_type: String) -> Color:
+	return DAMAGE_COLORS.get(damage_type, ACCENT)
 
 # ---------------------------------------------------------------- style boxes
 

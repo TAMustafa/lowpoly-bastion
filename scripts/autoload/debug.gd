@@ -16,6 +16,11 @@ extends Node
 ##   --start-wave=<n>       skip ahead so the next wave is n (boss screenshots)
 ##   --no-abilities         bot never uses abilities
 ##   --gold=<n>             extra starting gold for autoplay (exercise late-game specializations)
+##   --mode=<id>            campaign (default), endless, maze or sandbox; --level indexes that mode's maps
+##   --challenges=a,b       challenge modifiers for autoplay (see Defs.CHALLENGES)
+##   --menu-mode=<id>       open the main menu on that tab (screenshots)
+##   --menu-map=<id>        open the main menu's setup page for that map (screenshots)
+##   --build-preview=<id>   enter build mode for that tower (tile overlay screenshots)
 
 const Defs = preload("res://scripts/data/defs.gd")
 
@@ -35,6 +40,11 @@ var win_at := -1
 var level := "0"
 var use_abilities := true
 var start_wave := 0
+var mode := "campaign"
+var challenges: Array = []
+var menu_mode := ""
+var menu_map := ""
+var build_preview := ""
 
 var _frame := 0
 var _main
@@ -75,9 +85,21 @@ func _ready() -> void:
 					DisplayServer.window_set_size(Vector2i(int(wh[0]), int(wh[1])))
 				elif arg.begins_with("--gold="):
 					extra_gold = int(arg.trim_prefix("--gold="))
+				elif arg.begins_with("--mode="):
+					mode = arg.trim_prefix("--mode=")
+				elif arg.begins_with("--challenges="):
+					challenges = Array(arg.trim_prefix("--challenges=").split(","))
+				elif arg.begins_with("--menu-mode="):
+					menu_mode = arg.trim_prefix("--menu-mode=")
+				elif arg.begins_with("--menu-map="):
+					menu_map = arg.trim_prefix("--menu-map=")
+				elif arg.begins_with("--build-preview="):
+					build_preview = arg.trim_prefix("--build-preview=")
 				elif arg.begins_with("--speed="):
 					speed = float(arg.trim_prefix("--speed="))
 	set_process(shot_path != "" or focus_cannon or select_tower or inspect or win_at > 0)
+	if menu_mode != "" or menu_map != "":
+		_open_menu.call_deferred()
 	set_physics_process(autoplay)
 	if autoplay:
 		_start_autoplay.call_deferred()
@@ -104,6 +126,7 @@ func _start_autoplay() -> void:
 	_main = get_tree().current_scene
 	_main.game_over.connect(_on_game_over)
 	var idx: int = int(level) if level.is_valid_int() else _main.Campaign.index_of(level)
+	Game.challenges = challenges
 	_main.start_level(maxi(idx, 0), difficulty)
 	_main.abilities.unlock_all = use_abilities
 	if start_wave > 1:
@@ -118,8 +141,21 @@ func _start_autoplay() -> void:
 			if map.is_buildable(Vector2i(x, y)):
 				_cells.append(Vector2i(x, y))
 
+func _open_menu() -> void:
+	var m = get_tree().current_scene.hud._menu
+	if menu_mode != "":
+		m._select_mode(menu_mode)
+	if menu_map != "":
+		for entry in m._info["campaign"] + m._info["mazes"]:
+			if entry["id"] == menu_map:
+				m._choose_map(entry)
+
 func _process(_delta: float) -> void:
 	_frame += 1
+	if build_preview != "" and _frame == shot_frames - 10 and _main.is_playing():
+		_main._set_build_type(build_preview)
+		_main._hover = Vector2i(_main.map.width / 2, _main.map.height / 2)
+		_main._update_cursor()
 	if _main == null:
 		_main = get_tree().current_scene
 	if focus_cannon:
@@ -162,6 +198,9 @@ func _bot_spend() -> void:
 	var towers: Dictionary = _main.towers
 	if towers.size() < 3 + _main.wave_index():
 		var type_id: String = BOT_ORDER[_build_count % BOT_ORDER.size()]
+		if _main._locked_towers().has(type_id):
+			_build_count += 1
+			return
 		if Game.gold < Defs.build_cost(type_id):
 			return
 		var cell := _best_cell(type_id)
@@ -193,7 +232,7 @@ func _best_cell(type_id: String) -> Vector2i:
 	var best := Vector2i(-1, -1)
 	var best_score := -INF
 	for c in _cells:
-		if _main.towers.has(c):
+		if _main.towers.has(c) or (map.maze and not map.can_block(c)):
 			continue
 		var cover: int = map.path_coverage(c, maxf(r, 3.0))
 		var score := -float(cover) if type_id == "mine" else float(cover)
