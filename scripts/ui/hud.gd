@@ -101,8 +101,7 @@ func set_lives(v: int) -> void:
 func set_gold(v: int) -> void:
 	_lbl_gold.text = str(v)
 	for id in _tower_buttons:
-		var cost := int(Defs.TOWERS[id]["tiers"][0]["cost"])
-		_tower_buttons[id].disabled = cost > v
+		_tower_buttons[id].disabled = Defs.build_cost(id) > v
 
 func set_wave(current: int, total: int) -> void:
 	_lbl_wave.text = "Wave %d / %d" % [current, total]
@@ -214,17 +213,32 @@ func _build_build_bar() -> void:
 	var i := 1
 	for id in Defs.TOWER_ORDER:
 		var d: Dictionary = Defs.TOWERS[id]
-		var t0: Dictionary = d["tiers"][0]
-		var b := UiStyle.button("%s\n%dg   [%d]" % [d["name"], t0["cost"], i], Vector2(190, 76))
+		var b := UiStyle.button("%s\n%dg   [%d]" % [d["name"], Defs.build_cost(id), i], Vector2(158, 72))
+		b.add_theme_font_size_override("font_size", 17)
 		b.toggle_mode = true
-		b.tooltip_text = "%s\n%s\nDamage %.0f  ·  %.1f shots/s  ·  Range %.1f%s" % [
-			d["name"], d["desc"], t0["damage"], t0["rate"], t0["range"],
-			("  ·  Splash %.1f" % t0["splash"]) if float(t0["splash"]) > 0.0 else ""]
+		b.tooltip_text = _tower_tooltip(id)
 		b.pressed.connect(func(): build_selected.emit(id))
 		_tower_buttons[id] = b
 		h.add_child(b)
 		i += 1
 	_place(p, Control.PRESET_CENTER_BOTTOM)
+
+func _tower_tooltip(id: String) -> String:
+	var d: Dictionary = Defs.TOWERS[id]
+	var t0: Dictionary = d["tiers"][0]
+	var parts := []
+	if t0.has("damage"):
+		parts.append("Damage %.0f" % t0["damage"])
+	if float(t0["rate"]) > 0.0:
+		parts.append("%.1f /s" % t0["rate"])
+	if float(t0["range"]) > 0.0:
+		parts.append("Range %.1f" % t0["range"])
+	if t0.has("income"):
+		parts.append("+%d gold per wave" % t0["income"])
+	var specs := []
+	for sid in d.get("specs", {}):
+		specs.append(d["specs"][sid]["name"])
+	return "%s\n%s\n%s\nTier IV: %s" % [d["name"], d["desc"], "  ·  ".join(parts), " or ".join(specs)]
 
 func _build_next_wave() -> void:
 	var p := PanelContainer.new()
@@ -335,7 +349,7 @@ func _build_menu() -> Control:
 	var vol_box := CenterContainer.new()
 	v.add_child(vol_box)
 	_volume_rows(vol_box)
-	var help := _title(v, "Build: 1-2 or click a card, then click a tile  ·  Right-click / Esc cancels\n" +
+	var help := _title(v, "Build: 1-6 or click a card, then click a tile  ·  Right-click / Esc cancels\n" +
 		"Camera: WASD / arrows pan · Q/E or right-drag rotate · wheel / pinch zoom · middle-drag pan\n" +
 		"Space: start / call next wave early for bonus gold  ·  U upgrade · X sell · T targeting · F speed · P pause", 16, Color(0.65, 0.7, 0.78))
 	help.autowrap_mode = TextServer.AUTOWRAP_OFF

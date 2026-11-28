@@ -1,6 +1,6 @@
 extends Node3D
 ## Main game scene: owns the run state and glues the modules together —
-## WaveDirector (wave flow), towers/enemies/projectiles (combat), PlacementView (cursor visuals),
+## WaveDirector (wave flow), Combat (damage delivery), towers/enemies, PlacementView (cursor visuals),
 ## Hud (2D UI) and input. World construction lives in WorldBuilder.
 
 const Defs = preload("res://scripts/data/defs.gd")
@@ -8,12 +8,11 @@ const Level = preload("res://scripts/data/level_meadow.gd")
 const LevelMap = preload("res://scripts/map/level_map.gd")
 const MeshFactory = preload("res://scripts/render/mesh_factory.gd")
 const Palette = preload("res://scripts/core/palette.gd")
-const Damage = preload("res://scripts/core/damage.gd")
 const UiStyle = preload("res://scripts/ui/ui_style.gd")
 const CameraRig = preload("res://scripts/game/camera_rig.gd")
 const EnemyScript = preload("res://scripts/game/enemy.gd")
 const TowerScript = preload("res://scripts/game/tower.gd")
-const ProjectileScript = preload("res://scripts/game/projectile.gd")
+const Combat = preload("res://scripts/game/combat.gd")
 const Effects = preload("res://scripts/game/effects.gd")
 const Targeting = preload("res://scripts/game/targeting.gd")
 const WaveDirector = preload("res://scripts/game/wave_director.gd")
@@ -31,6 +30,7 @@ var waypoints: Array[Vector3] = []
 var rig: CameraRig
 var hud: Hud
 var waves: WaveDirector
+var combat: Combat
 var enemies: Array = []
 var towers := {}
 var speed := 1.0
@@ -41,8 +41,9 @@ var _build_type := ""
 var _selected: TowerScript = null
 var _hover := Vector2i(-1, -1)
 var _right_press := Vector2.ZERO
-var _stats := {"kills": 0, "leaked": 0}
+var _stats := {"kills": 0, "leaked": 0, "leaked_types": {}}
 var _wave_ui_key := ""
+var _seen_enemies := {}
 
 # ---------------------------------------------------------------- setup
 
@@ -59,6 +60,10 @@ func _ready() -> void:
 	_world = Node3D.new()
 	_world.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(_world)
+	combat = Combat.new()
+	combat.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(combat)
+	combat.setup(_world, enemies, towers, rig)
 	_view = PlacementView.new()
 	add_child(_view)
 	hud = Hud.new()
@@ -86,7 +91,9 @@ func _connect_hud() -> void:
 	hud.card.upgrade_pressed.connect(func(): try_upgrade(_selected))
 	hud.card.sell_pressed.connect(_sell_selected)
 	hud.card.target_set.connect(_set_target)
-	hud.card.upgrade_hover.connect(preview_upgrade)
+	hud.card.upgrade_hover.connect(func(on): preview_upgrade(on))
+	hud.card.spec_chosen.connect(func(id): try_specialize(_selected, id))
+	hud.card.spec_hover.connect(func(id): preview_upgrade(id != "", id))
 
 # ---------------------------------------------------------------- game flow
 
@@ -112,6 +119,8 @@ func _clear_run() -> void:
 		c.queue_free()
 	enemies.clear()
 	towers.clear()
+	combat.reset()
+	_seen_enemies.clear()
 	select_tower(null)
 	_set_build_type("")
 
@@ -124,7 +133,7 @@ func start_game(difficulty_id: String) -> void:
 	waves.spawn_requested.connect(_spawn_enemy)
 	waves.wave_started.connect(_on_wave_started)
 	waves.wave_cleared.connect(_on_wave_cleared)
-	_stats = {"kills": 0, "leaked": 0}
+	_stats = {"kills": 0, "leaked": 0, "leaked_types": {}}
 	_wave_ui_key = ""
 	state = State.PLAYING
 	set_speed(1.0)
@@ -145,6 +154,7 @@ func request_next_wave() -> void:
 
 func _on_wave_started(number: int) -> void:
 	Audio.play("wave_start")
+	combat.pay_income()
 	hud.set_wave(number, waves.total())
 	if _selected:
 		select_tower(_selected)  # sell value drops once a wave has started
@@ -196,9 +206,9 @@ func _end(won: bool) -> void:
 	]
 	var mvp := _mvp_tower()
 	if mvp:
-		lines.append("MVP: %s %s (%d damage)" % [mvp.def["name"], "I".repeat(mvp.tier + 1), int(mvp.damage_dealt)])
+		lines.append("MVP: %s (%d damage)" % [mvp.display_name(), int(mvp.damage_dealt)])
 	hud.show_end(won, stars, "\n".join(lines))
-	game_over.emit(won, {"wave": n, "kills": _stats["kills"], "leaked": _stats["leaked"], "stars": stars})
+	game_over.emit(won, {"wave": n, "kills": _stats["kills"], "leaked": _stats["leaked"], "stars": stars, "leaked_types": _stats["leaked_types"]})
 
 func _mvp_tower() -> TowerScript:
 	var best: TowerScript = null
@@ -222,15 +232,23 @@ func _set_paused(on: bool) -> void:
 
 # ---------------------------------------------------------------- enemies
 
-func _spawn_enemy(type_id: String, wave: int) -> void:
+func _spawn_enemy(type_id: String, wave: int) -> EnemyScript:
 	var e := EnemyScript.new()
-	e.setup(type_id, Defs.ENEMIES[type_id], Defs.wave_hp_multiplier(Game.difficulty_id, wave),
+	var def: Dictionary = Defs.ENEMIES[type_id]
+	e.setup(type_id, def, Defs.wave_hp_multiplier(Game.difficulty_id, wave),
 		float(Game.difficulty()["speed"]), waypoints, MeshFactory.enemy(type_id))
 	e.wave = wave
+	e.allies = enemies
 	e.died.connect(_on_enemy_died)
 	e.leaked.connect(_on_enemy_leaked)
+	e.healed_allies.connect(combat.on_enemy_healed)
 	enemies.append(e)
 	_world.add_child(e)
+	if not _seen_enemies.has(type_id):
+		_seen_enemies[type_id] = true
+		if wave > 1 or type_id != "grunt":
+			hud.toast("New enemy: %s. %s" % [def["name"], def["desc"]], Palette.enemy_color(type_id).lightened(0.3))
+	return e
 
 func _on_enemy_died(e: EnemyScript) -> void:
 	enemies.erase(e)
@@ -238,14 +256,20 @@ func _on_enemy_died(e: EnemyScript) -> void:
 	Game.earn(e.bounty)
 	Audio.play("pop")
 	Audio.play("coin", 1.1)
-	var p: Vector3 = e.global_position + Vector3(0, 0.6, 0)
+	var p: Vector3 = e.global_position + Vector3(0, 0.6 + (EnemyScript.FLY_HEIGHT if e.flying else 0.0), 0)
 	Effects.burst(_world, p, Palette.enemy_color(e.type_id), 14, 4.0, 0.2, 0.45, 30.0, 0.25)
 	Effects.popup(_world, p + Vector3(0, 0.8, 0), "+%d" % e.bounty, Palette.GOLD, 64)
+	var split_count := int(e.def.get("split_count", 0))
+	if split_count > 0 and state == State.PLAYING:
+		waves.add_units(e.wave, split_count)
+		for i in split_count:
+			_spawn_enemy(e.def["split_type"], e.wave).place_like(e, -0.3 * i)
 	waves.unit_done(e.wave)
 
 func _on_enemy_leaked(e: EnemyScript) -> void:
 	enemies.erase(e)
 	_stats["leaked"] += 1
+	_stats["leaked_types"][e.type_id] = int(_stats["leaked_types"].get(e.type_id, 0)) + 1
 	Game.lose_lives(e.lives_cost)
 	Audio.play("leak")
 	rig.add_shake(0.5)
@@ -254,49 +278,6 @@ func _on_enemy_leaked(e: EnemyScript) -> void:
 	waves.unit_done(e.wave)
 	if Game.lives <= 0:
 		_end(false)
-
-# ---------------------------------------------------------------- combat
-
-func fire_projectile(tower: TowerScript, target: EnemyScript) -> void:
-	var st: Dictionary = tower.stats()
-	var p := ProjectileScript.new()
-	p.main = self
-	p.tower = tower
-	p.kind = tower.def["projectile"]
-	p.damage = float(st["damage"])
-	p.damage_type = tower.def["damage_type"]
-	p.speed = float(tower.def["projectile_speed"])
-	p.splash = float(st["splash"])
-	p.mesh = MeshFactory.projectile(p.kind)
-	_world.add_child(p)
-	Audio.play("bolt" if p.kind == "bolt" else "cannon")
-	var from: Vector3 = tower.muzzle()
-	if p.kind == "bolt":
-		p.launch_homing(from, target)
-	else:
-		var est := Vector2(target.global_position.x - from.x, target.global_position.z - from.z).length() / p.speed
-		p.launch_ballistic(from, target.position_after(maxf(est, 0.3)))
-		Effects.burst(_world, from, Color(0.9, 0.9, 0.85), 6, 2.0, 0.16, 0.4)
-
-func on_bolt_hit(pos: Vector3) -> void:
-	Audio.play("hit")
-	Effects.burst(_world, pos, Color(1, 0.95, 0.7), 5, 2.5, 0.08, 0.22, 45.0)
-
-## Splash damage at pos; returns total damage dealt.
-func explode(pos: Vector3, radius: float, damage: float, damage_type: String) -> float:
-	var total := 0.0
-	for e in enemies.duplicate():
-		if not is_instance_valid(e) or e.dead:
-			continue
-		var d := Vector2(e.global_position.x - pos.x, e.global_position.z - pos.z).length()
-		var k := Damage.splash_falloff(d, radius)
-		if k > 0.0:
-			total += e.take_damage(damage * k, damage_type)
-	Effects.explosion(_world, pos, radius)
-	Debug.mark(_world, pos)
-	rig.add_shake(0.12)
-	Audio.play("explosion")
-	return total
 
 # ---------------------------------------------------------------- building
 
@@ -314,7 +295,7 @@ func try_build(type_id: String, cell: Vector2i) -> bool:
 		_deny("Not enough gold")
 		return false
 	var t := TowerScript.new()
-	t.setup(type_id, cell, map.is_high(cell), self, waves.wave_index)
+	t.setup(type_id, cell, map.is_high(cell), combat, waves.wave_index)
 	t.position = map.cell_to_world(cell) + Vector3(0, map.ground_height(cell), 0)
 	_world.add_child(t)
 	towers[cell] = t
@@ -336,11 +317,27 @@ func try_upgrade(t: TowerScript) -> bool:
 	Audio.play("upgrade")
 	Effects.shockwave(_world, t.global_position, 1.6, Color(1, 0.85, 0.3, 0.8))
 	Effects.burst(_world, t.global_position + Vector3(0, 1.5, 0), Palette.GOLD, 14, 4.0, 0.14, 0.6)
-	Effects.popup(_world, t.global_position + Vector3(0, 3.2, 0), "Tier %s!" % "I".repeat(t.tier + 1), Palette.GOLD, 80)
+	_celebrate_upgrade(t, "Tier %s!" % "I".repeat(t.tier + 1))
+	return true
+
+func try_specialize(t: TowerScript, spec_id: String) -> bool:
+	if t == null or not is_instance_valid(t) or state != State.PLAYING or not t.needs_spec():
+		return false
+	if not Game.spend(int(t.def["specs"][spec_id]["cost"])):
+		_deny("Not enough gold")
+		return false
+	t.specialize(spec_id)
+	Audio.play("upgrade")
+	Effects.shockwave(_world, t.global_position, 2.2, Color(1, 0.85, 0.3, 0.9))
+	Effects.burst(_world, t.global_position + Vector3(0, 1.5, 0), Palette.GOLD, 22, 5.0, 0.16, 0.7)
+	_celebrate_upgrade(t, t.display_name() + "!")
+	return true
+
+func _celebrate_upgrade(t: TowerScript, text: String) -> void:
+	Effects.popup(_world, t.global_position + Vector3(0, 3.2, 0), text, Palette.GOLD, 80)
 	_refresh_hints()
 	if t == _selected:
 		select_tower(t)
-	return true
 
 ## Full refund until the next wave starts, then SELL_RATIO.
 func sell_value(t: TowerScript) -> int:
@@ -370,16 +367,16 @@ func _set_target(mode: String) -> void:
 		_selected.target_mode = mode
 		select_tower(_selected)
 
-## Shows (or hides) the selected tower's next-tier range in gold.
-func preview_upgrade(on: bool) -> void:
-	if on and _selected != null and _selected.upgrade_cost() > 0:
-		_view.show_upgrade_preview(_selected.global_position, _selected.next_range())
+## Shows (or hides) the selected tower's range after the next tier / the given specialization, in gold.
+func preview_upgrade(on: bool, spec_id: String = "") -> void:
+	if on and _selected != null and (_selected.upgrade_cost() > 0 or spec_id != ""):
+		_view.show_upgrade_preview(_selected.global_position, _selected.next_range(spec_id))
 	else:
 		_view.hide_upgrade_preview()
 
 func _refresh_hints() -> void:
 	for t in towers.values():
-		var c: int = t.upgrade_cost()
+		var c: int = t.next_cost()
 		t.set_upgrade_hint(state == State.PLAYING and c > 0 and Game.gold >= c)
 
 func _toggle_build(type_id: String) -> void:
@@ -427,10 +424,11 @@ func select_tower(t: TowerScript) -> void:
 	_view.show_selection(t.global_position)
 	_view.show_range(t.global_position, t.get_range())
 	hud.card.show_info({
-		"id": t.get_instance_id(), "name": t.def["name"], "tier": t.tier, "max_tier": t.max_tier(),
+		"id": t.get_instance_id(), "name": t.display_name(), "level": t.level(), "max_level": 3,
 		"cur": t.stats(), "next": t.next_stats(), "range_cur": t.get_range(), "range_next": t.next_range(),
-		"dealt": t.damage_dealt, "upgrade_cost": t.upgrade_cost(), "gold": Game.gold,
-		"sell_value": sell_value(t), "target": t.target_mode, "damage_type": t.def["damage_type"], "high": t.high,
+		"dealt": t.damage_dealt, "upgrade_cost": t.upgrade_cost(), "specs": t.spec_options(), "gold": Game.gold,
+		"sell_value": sell_value(t), "target": t.target_mode, "targeting": t.uses_targeting(),
+		"damage_type": t.def["damage_type"], "hits_air": t.hits_air(), "high": t.high,
 	})
 
 func _on_gold_changed(v: int) -> void:

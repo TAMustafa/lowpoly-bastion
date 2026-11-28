@@ -16,8 +16,11 @@ Or open the folder in the Godot editor and press ▶.
 # Unit tests (damage, map, waves, targeting, economy)
 godot --headless --path . -s res://tests/run_tests.gd
 
-# Headless balance simulation: a bot plays a full game
+# Headless balance simulation: a bot plays a full game (per-wave log + leaks by enemy type)
 godot --headless --path . --fixed-fps 60 -- --autoplay --sim --difficulty=normal
+
+# Exercise every specialization (rich bot; --spec-flip picks the other branch)
+godot --headless --path . --fixed-fps 60 -- --autoplay --sim --difficulty=hard --gold=6000
 ```
 
 Other debug flags (`--shot`, `--select`, `--fx-markers`, ...) are documented in `scripts/autoload/debug.gd`.
@@ -27,7 +30,8 @@ Other debug flags (`--shot`, `--select`, `--fx-markers`, ...) are documented in 
 | Path | Contents |
 |---|---|
 | `scripts/main.gd` | Run state and glue: waves → enemies, combat, building, selection, input |
-| `scripts/game/` | Towers, enemies, projectiles, targeting, wave director/spawner, camera, effects, world builder |
+| `scripts/game/` | Towers, enemies, combat (damage delivery), projectiles, targeting, wave director/spawner, camera, effects, world builder |
+| `scripts/core/` | Pure logic: damage types, status effects, palette |
 | `scripts/data/` | Balance tables (`defs.gd`) and level layouts and waves |
 | `scripts/render/mesh_factory.gd` | Procedural flat-shaded low-poly meshes |
 | `scripts/ui/` | HUD, tower card, shared UI style |

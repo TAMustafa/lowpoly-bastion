@@ -8,12 +8,16 @@ const LevelMap = preload("res://scripts/map/level_map.gd")
 const WaveSpawner = preload("res://scripts/game/wave_spawner.gd")
 const Targeting = preload("res://scripts/game/targeting.gd")
 const WaveDirector = preload("res://scripts/game/wave_director.gd")
+const StatusEffects = preload("res://scripts/core/status_effects.gd")
+const MeshFactory = preload("res://scripts/render/mesh_factory.gd")
 
 class FakeEnemy extends RefCounted:
 	var global_position := Vector3.ZERO
 	var progress := 0.0
 	var hp := 10.0
 	var dead := false
+	var flying := false
+	var untargetable := false
 	func _init(pos: Vector3, prog: float, health: float) -> void:
 		global_position = pos
 		progress = prog
@@ -29,6 +33,9 @@ func _init() -> void:
 	_test_targeting()
 	_test_economy()
 	_test_wave_director()
+	_test_status_effects()
+	_test_tower_data()
+	_test_meshes()
 	print("\n%d passed, %d failed" % [passed, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -50,6 +57,14 @@ func _test_damage() -> void:
 	check(approx(Damage.splash_falloff(0, 2), 1.0), "splash full at center")
 	check(approx(Damage.splash_falloff(2, 2), 0.5), "splash half at edge")
 	check(approx(Damage.splash_falloff(2.1, 2), 0.0), "no splash outside radius")
+	check(approx(Damage.compute(100, "physical", 0.0, 0.0, true), 0.0), "phased: immune to physical")
+	check(approx(Damage.compute(100, "explosive", 0.0, 0.0, true), 0.0), "phased: immune to explosive")
+	check(approx(Damage.compute(100, "magic", 0.0, 0.75, true), 25.0), "phased still takes magic (minus resist)")
+	check(approx(Damage.compute(100, "fire", 0.5), 75.0), "fire half-reduced by armor")
+	check(approx(Damage.compute(100, "ice", 0.9, 0.9), 100.0), "ice ignores armor and resist")
+	check(Damage.in_cone(Vector3.ZERO, Vector3(0, 0, 1), Vector3(0, 0, 3), 4.0, 40.0), "point ahead is in cone")
+	check(not Damage.in_cone(Vector3.ZERO, Vector3(0, 0, 1), Vector3(3, 0, 0), 4.0, 40.0), "point to the side is outside cone")
+	check(not Damage.in_cone(Vector3.ZERO, Vector3(0, 0, 1), Vector3(0, 0, 5), 4.0, 40.0), "point beyond range is outside cone")
 
 func _test_map() -> void:
 	var m := LevelMap.new()
@@ -98,6 +113,14 @@ func _test_targeting() -> void:
 	check(Targeting.pick(list, Vector3.ZERO, 5.0, "first") == a, "dead enemies are ignored")
 	check(Targeting.pick([], Vector3.ZERO, 5.0, "first") == null, "empty list")
 	check(Targeting.next_mode("close") == "first", "mode cycling wraps")
+	b.dead = false
+	b.flying = true
+	check(Targeting.pick(list, Vector3.ZERO, 5.0, "first", false) == a, "ground-only towers skip flyers")
+	check(Targeting.pick(list, Vector3.ZERO, 5.0, "first", true) == b, "anti-air towers can target flyers")
+	a.untargetable = true
+	b.flying = false
+	check(Targeting.pick(list, Vector3.ZERO, 5.0, "last", true) == b, "burrowed enemies can't be targeted")
+	check(Targeting.all_in_range(list, Vector3.ZERO, 5.0, true).size() == 1, "all_in_range filters untargetable")
 
 func _test_economy() -> void:
 	check(Defs.early_call_bonus(10.0) == 15, "early call bonus")
@@ -139,3 +162,53 @@ func _test_wave_director() -> void:
 	auto.update(Defs.BREAK_TIME + 0.1)
 	check(auto.wave_index == 2, "next wave starts automatically after the break")
 	check(WaveDirector.new(waves).preview_text() == "Next: 2 Grunt", "preview text")
+
+func _test_status_effects() -> void:
+	var st := StatusEffects.new()
+	check(approx(st.speed_factor(), 1.0) and st.visual() == "", "no effects by default")
+	st.apply_slow(0.4, 2.0)
+	st.apply_slow(0.2, 1.0)
+	check(approx(st.speed_factor(), 0.6), "stronger slow wins")
+	st.apply_freeze(0.5)
+	check(approx(st.speed_factor(), 0.0) and st.visual() == "frozen", "freeze stops movement")
+	st.tick(0.6)
+	check(approx(st.speed_factor(), 0.6), "freeze wears off, slow remains")
+	st.apply_burn(10.0, 1.0)
+	var dmg := st.tick(0.5) + st.tick(0.5) + st.tick(0.5)
+	check(approx(dmg, 10.0), "burn deals dps x duration (got %.2f)" % dmg)
+	st.apply_brittle(0.35, 1.0)
+	check(approx(st.damage_taken_multiplier(), 1.35), "brittle increases damage taken")
+	st.tick(2.0)
+	check(approx(st.damage_taken_multiplier(), 1.0) and approx(st.speed_factor(), 1.0), "all effects expire")
+
+func _test_tower_data() -> void:
+	check(Defs.TOWER_ORDER.size() == 6, "six towers")
+	for id in Defs.TOWER_ORDER:
+		var d: Dictionary = Defs.TOWERS[id]
+		check(d["specs"].size() == 2, "%s has two specializations" % id)
+		for tier in d["tiers"]:
+			check(tier.has("cost") and tier.has("range") and tier.has("rate"), "%s tiers have cost/range/rate" % id)
+	check(Defs.ENEMIES.size() == 10, "ten enemy types")
+	var seen := {}
+	for w in Level.WAVES:
+		for g in w:
+			seen[g["type"]] = true
+	check(seen.size() == Defs.ENEMIES.size(), "every enemy type appears in the campaign waves")
+	for id in Defs.ENEMIES:
+		if Defs.ENEMIES[id].has("split_type"):
+			check(Defs.ENEMIES.has(Defs.ENEMIES[id]["split_type"]), "%s splits into a known enemy" % id)
+
+func _test_meshes() -> void:
+	for id in Defs.TOWER_ORDER:
+		var variants := [[0, ""], [1, ""], [2, ""]]
+		for spec in Defs.TOWERS[id]["specs"]:
+			variants.append([3, spec])
+		for v in variants:
+			var base := MeshFactory.tower_base(id, v[0], v[1])
+			var head := MeshFactory.tower_head(id, v[0], v[1])
+			check(base.get_surface_count() == 1 and head.get_surface_count() == 1, "%s level %d %s meshes build" % [id, v[0], v[1]])
+	for id in Defs.ENEMIES:
+		check(MeshFactory.enemy(id).get_surface_count() == 1, "%s mesh builds" % id)
+	for kind in ["bolt", "shell", "orb"]:
+		check(MeshFactory.projectile(kind).get_surface_count() == 1, "%s projectile mesh builds" % kind)
+	MeshFactory.clear_cache()

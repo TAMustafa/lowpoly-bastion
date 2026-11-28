@@ -54,6 +54,10 @@ func update(delta: float) -> void:
 		if break_timer <= 0.0:
 			_begin_next()
 
+## Extra units joined a wave mid-flight (e.g. a Splitter's offspring).
+func add_units(wave: int, count: int) -> void:
+	_remaining[wave] = int(_remaining.get(wave, 0)) + count
+
 ## Call once per enemy of `wave` that died or leaked.
 func unit_done(wave: int) -> void:
 	_remaining[wave] = int(_remaining.get(wave, 1)) - 1

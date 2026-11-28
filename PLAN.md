@@ -173,6 +173,8 @@ Tests/            Unit tests: damage math, economy, pathfinding, wave scaling
 
 ## 8. Milestones (each ends with a playable build I verify)
 
+**Status (2026-11-28):** M0 ✅, M1 ✅ (plus sound/music and the floating tower card), M2 ✅ — 6 towers × 3 tiers + 12 specializations, 10 enemy types, status effects, 12-wave Meadow campaign. Next: Meshy models, then M3.
+
 | # | Milestone | Done when |
 |---|---|---|
 | **M0** | Project skeleton | Xcode project builds from the command line, a window opens with a low-poly test island and a working camera |

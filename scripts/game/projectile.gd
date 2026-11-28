@@ -1,13 +1,14 @@
 extends Node3D
-## Bolts home in on their target; shells fly a ballistic arc to a predicted point and explode.
+## Bolts and orbs home in on their target; shells fly a ballistic arc to a predicted point and explode.
+## Damage is delivered through Combat with the tower's stats snapshot from the moment of firing.
 
-var main
+var combat
 var tower
+var stats: Dictionary = {}
 var kind := "bolt"
 var damage := 0.0
 var damage_type := "physical"
 var speed := 20.0
-var splash := 0.0
 var mesh: Mesh
 
 var _target: Variant = null
@@ -37,12 +38,12 @@ func launch_ballistic(from: Vector3, land: Vector3) -> void:
 	_arc = 1.2 + 0.25 * dist
 
 func _physics_process(delta: float) -> void:
-	if kind == "bolt":
-		_update_bolt(delta)
-	else:
+	if kind == "shell":
 		_update_shell(delta)
+	else:
+		_update_homing(delta)
 
-func _update_bolt(delta: float) -> void:
+func _update_homing(delta: float) -> void:
 	var alive: bool = is_instance_valid(_target) and not _target.dead
 	if alive:
 		_target_pos = _target.aim_point()
@@ -51,10 +52,7 @@ func _update_bolt(delta: float) -> void:
 	var step := speed * delta
 	if d <= step + 0.1:
 		if alive:
-			var dealt: float = _target.take_damage(damage, damage_type)
-			if is_instance_valid(tower):
-				tower.damage_dealt += dealt
-			main.on_bolt_hit(_target_pos)
+			combat.on_projectile_hit(_target, tower, kind, damage, stats, damage_type)
 		queue_free()
 		return
 	position += to / d * step
@@ -70,7 +68,5 @@ func _update_shell(delta: float) -> void:
 	position = p
 	rotation.x += delta * 6.0
 	if k >= 1.0:
-		var dealt: float = main.explode(_target_pos, splash, damage, damage_type)
-		if is_instance_valid(tower):
-			tower.damage_dealt += dealt
+		combat.explode(_target_pos, float(stats.get("splash", 0.0)), damage, damage_type, tower, stats)
 		queue_free()

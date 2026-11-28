@@ -1,19 +1,30 @@
 extends Node3D
-## A creep walking the path. Emits died / leaked exactly once, then frees itself.
+## An enemy following its waypoints. Handles movement, status effects and its special trait
+## (flying, phasing, burrowing, healing). Emits died / leaked exactly once, then frees itself.
+## Splitting on death is handled by the main scene (it owns spawning).
 
+const Defs = preload("res://scripts/data/defs.gd")
 const Damage = preload("res://scripts/core/damage.gd")
+const StatusEffects = preload("res://scripts/core/status_effects.gd")
+const MeshFactory = preload("res://scripts/render/mesh_factory.gd")
 
 signal died(enemy: Node3D)
 signal leaked(enemy: Node3D)
+signal healed_allies(enemy: Node3D)
+
+const FLY_HEIGHT := 2.4
 
 static var _bar_material: ShaderMaterial
 static var _bar_mesh: QuadMesh
+static var _overlays := {}
 
 var type_id := ""
+var def: Dictionary
 var max_hp := 1.0
 var hp := 1.0
 var speed := 2.0
 var armor := 0.0
+var magic_resist := 0.0
 var bounty := 0
 var lives_cost := 1
 var unit_scale := 1.0
@@ -22,31 +33,56 @@ var waypoints: Array[Vector3] = []
 var wp_index := 1
 var progress := 0.0
 var dead := false
+var flying := false
+var phased := false
+var untargetable := false   ## burrowed
+var status := StatusEffects.new()
+var allies: Array = []      ## shared enemy list (for healers)
 
 var _body := MeshInstance3D.new()
 var _bar := MeshInstance3D.new()
+var _mound := MeshInstance3D.new()
 var _bob := 0.0
 var _hit_tween: Tween
+var _trait_t := 0.0
+var _heal_t := 0.0
+var _visual := ""
 
 static func clear_cache() -> void:
 	_bar_material = null
 	_bar_mesh = null
+	_overlays.clear()
 
-func setup(id: String, def: Dictionary, hp_mult: float, speed_mult: float, path: Array[Vector3], mesh: Mesh) -> void:
+func setup(id: String, p_def: Dictionary, hp_mult: float, speed_mult: float, path: Array[Vector3], mesh: Mesh) -> void:
 	type_id = id
+	def = p_def
 	max_hp = float(def["hp"]) * hp_mult
 	hp = max_hp
 	speed = float(def["speed"]) * speed_mult
 	armor = float(def["armor"])
+	magic_resist = float(def.get("magic_resist", 0.0))
 	bounty = int(def["bounty"])
 	lives_cost = int(def["lives"])
 	unit_scale = float(def["scale"])
-	waypoints = path
+	flying = bool(def.get("flying", false))
+	# Flyers ignore the road: straight line from the entry point to the exit.
+	if flying:
+		var direct: Array[Vector3] = [path[0], path[-1]]
+		waypoints = direct
+	else:
+		waypoints = path
 	wp_index = 1
 	position = waypoints[0]
 	_body.mesh = mesh
 	_body.scale = Vector3.ONE * unit_scale
 	_bob = randf() * TAU
+	_trait_t = randf() * 1.5
+
+## Continue from another enemy's spot on the path (used for split-spawned units).
+func place_like(other: Node3D, offset: float) -> void:
+	position = other.global_position + Vector3(randf_range(-0.4, 0.4), 0, randf_range(-0.4, 0.4))
+	wp_index = other.wp_index
+	progress = other.progress + offset
 
 func _ready() -> void:
 	add_child(_body)
@@ -58,9 +94,13 @@ func _ready() -> void:
 		_bar_mesh.material = _bar_material
 	_bar.mesh = _bar_mesh
 	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_bar.position = Vector3(0, 1.75 * unit_scale + 0.1, 0)
+	_bar.position = Vector3(0, 1.75 * unit_scale + 0.1 + (FLY_HEIGHT if flying else 0.0), 0)
 	_bar.visible = false
 	add_child(_bar)
+	if def.get("burrowing", false):
+		_mound.mesh = MeshFactory.dirt_mound()
+		_mound.visible = false
+		add_child(_mound)
 	if waypoints.size() > 1:
 		var d := waypoints[1] - waypoints[0]
 		rotation.y = atan2(d.x, d.z)
@@ -68,7 +108,22 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
-	var remaining := speed * delta
+	var burn := status.tick(delta)
+	if burn > 0.0:
+		_apply_damage(burn)
+		if dead:
+			return
+	_update_trait(delta)
+	_move(delta)
+	_update_visual()
+	if wp_index >= waypoints.size():
+		dead = true
+		leaked.emit(self)
+		queue_free()
+
+func _move(delta: float) -> void:
+	var move_speed := speed * status.speed_factor() * (1.3 if untargetable else 1.0)
+	var remaining := move_speed * delta
 	var dir := Vector3.ZERO
 	while remaining > 0.0 and wp_index < waypoints.size():
 		var target := waypoints[wp_index]
@@ -87,21 +142,74 @@ func _physics_process(delta: float) -> void:
 			remaining = 0.0
 	if dir != Vector3.ZERO:
 		rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), minf(1.0, 10.0 * delta))
-	_bob += delta * speed * 3.2
-	_body.position.y = absf(sin(_bob)) * 0.12 * unit_scale
+	if move_speed > 0.0:
+		_bob += delta * move_speed * 3.2
+	var base_y := FLY_HEIGHT if flying else (-1.0 if untargetable else 0.0)
+	_body.position.y = base_y + absf(sin(_bob)) * 0.12 * unit_scale
 	_body.rotation.z = sin(_bob) * 0.08
-	if wp_index >= waypoints.size():
-		dead = true
-		leaked.emit(self)
-		queue_free()
+
+func _update_trait(delta: float) -> void:
+	_trait_t += delta
+	if def.get("phasing", false):
+		var cycle: Array = Defs.PHASE_CYCLE
+		phased = fmod(_trait_t, cycle[0] + cycle[1]) >= cycle[0]
+	if def.get("burrowing", false):
+		var cycle: Array = Defs.BURROW_CYCLE
+		var under: bool = fmod(_trait_t, cycle[0] + cycle[1]) >= cycle[0]
+		if under != untargetable:
+			untargetable = under
+			_mound.visible = under
+			_bar.visible = _bar.visible and not under
+	if def.has("heal_radius"):
+		_heal_t -= delta
+		if _heal_t <= 0.0:
+			_heal_t = 1.0
+			if _heal_allies():
+				healed_allies.emit(self)
+
+## Heals wounded allies in range by heal_hps (scaled like hp). Returns true if anyone was healed.
+func _heal_allies() -> bool:
+	var amount := float(def["heal_hps"]) * (max_hp / float(def["hp"]))
+	var r2 := float(def["heal_radius"]) * float(def["heal_radius"])
+	var any := false
+	for a in allies:
+		if is_instance_valid(a) and not a.dead and a != self and a.hp < a.max_hp \
+				and a.global_position.distance_squared_to(global_position) <= r2:
+			a.heal(amount)
+			any = true
+	return any
+
+func heal(amount: float) -> void:
+	hp = minf(max_hp, hp + amount)
+	_bar.set_instance_shader_parameter("fill", hp / max_hp)
+
+func _update_visual() -> void:
+	var v := "phased" if phased else status.visual()
+	if v == _visual:
+		return
+	_visual = v
+	_body.material_overlay = _overlay(v) if v != "" else null
+
+static func _overlay(kind: String) -> StandardMaterial3D:
+	if not _overlays.has(kind):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color = {
+			"frozen": Color(0.7, 0.92, 1.0, 0.6), "slowed": Color(0.45, 0.8, 1.0, 0.35),
+			"burning": Color(1.0, 0.45, 0.1, 0.4), "brittle": Color(0.75, 0.5, 1.0, 0.4),
+			"phased": Color(0.9, 0.95, 1.0, 0.55),
+		}[kind]
+		_overlays[kind] = m
+	return _overlays[kind]
 
 func aim_point() -> Vector3:
-	return global_position + Vector3(0, 0.7 * unit_scale, 0)
+	return global_position + Vector3(0, 0.7 * unit_scale + (FLY_HEIGHT if flying else 0.0), 0)
 
-## Where this enemy will be after `t` seconds, following the path (used to lead cannon shots).
+## Where this enemy will be after `t` seconds, following its path (used to lead cannon shots).
 func position_after(t: float) -> Vector3:
 	var pos := global_position
-	var remaining := speed * t
+	var remaining := speed * status.speed_factor() * t
 	var i := wp_index
 	while remaining > 0.0 and i < waypoints.size():
 		var target := waypoints[i]
@@ -116,18 +224,27 @@ func position_after(t: float) -> Vector3:
 			remaining = 0.0
 	return pos
 
+## Applies a hit; returns the damage actually dealt (after resistances, immunity, brittle).
 func take_damage(amount: float, damage_type: String) -> float:
 	if dead:
 		return 0.0
-	var dealt := minf(Damage.compute(amount, damage_type, armor), hp)
+	var dealt := Damage.compute(amount, damage_type, armor, magic_resist, phased) * status.damage_taken_multiplier()
+	if dealt <= 0.0:
+		return 0.0
+	dealt = _apply_damage(dealt)
+	if not dead:
+		_body.scale = Vector3(1.15, 0.85, 1.15) * unit_scale
+		if _hit_tween and _hit_tween.is_valid():
+			_hit_tween.kill()
+		_hit_tween = create_tween()
+		_hit_tween.tween_property(_body, "scale", Vector3.ONE * unit_scale, 0.12)
+	return dealt
+
+func _apply_damage(amount: float) -> float:
+	var dealt := minf(amount, hp)
 	hp -= dealt
-	_bar.visible = true
+	_bar.visible = not untargetable
 	_bar.set_instance_shader_parameter("fill", clampf(hp / max_hp, 0.0, 1.0))
-	_body.scale = Vector3(1.15, 0.85, 1.15) * unit_scale
-	if _hit_tween and _hit_tween.is_valid():
-		_hit_tween.kill()
-	_hit_tween = create_tween()
-	_hit_tween.tween_property(_body, "scale", Vector3.ONE * unit_scale, 0.12)
 	if hp <= 0.001:
 		dead = true
 		died.emit(self)

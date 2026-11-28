@@ -203,59 +203,176 @@ static func castle() -> ArrayMesh:
 		return b.commit())
 
 # ---------------------------------------------------------------- towers
+# Every tower is a static base plus a head that rotates toward targets.
+# level: 0..2 = tiers I–III, 3 = specialization `spec`.
 
-static func tower_head_y(type_id: String, tier: int) -> float:
-	if type_id == "cannon":
-		return 0.4 + 0.7 + 0.25 * tier + 0.15
-	return 0.35 + 1.2 + 0.35 * tier + 0.18
+const SPEC_COLORS := {
+	"gatling": Color(0.95, 0.55, 0.15), "sniper": Color(0.3, 0.75, 0.35),
+	"mortar": Color(0.55, 0.4, 0.3), "cluster": Color(0.95, 0.3, 0.25),
+	"glacier": Color(0.85, 0.97, 1.0), "shatter": Color(0.7, 0.45, 1.0),
+	"chain": Color(0.45, 0.75, 1.0), "disintegrate": Color(1.0, 0.35, 0.8),
+	"inferno": Color(1.0, 0.85, 0.3), "napalm": Color(1.0, 0.45, 0.1),
+	"treasury": Color(1.0, 0.82, 0.2), "banner": Color(0.9, 0.2, 0.2),
+}
 
-static func tower_base(type_id: String, tier: int) -> ArrayMesh:
-	return _cached("tb_%s_%d" % [type_id, tier], func():
+static func tower_head_y(type_id: String, level: int) -> float:
+	match type_id:
+		"cannon":
+			return 0.4 + 0.7 + 0.25 * mini(level, 2) + 0.15
+		"frost":
+			return 1.9 + 0.3 * mini(level, 2)
+		"arcane":
+			return 2.3 + 0.35 * mini(level, 2)
+		"flame":
+			return 0.95 + 0.15 * mini(level, 2)
+		"mine":
+			return 0.9
+		_:
+			return 0.35 + 1.2 + 0.35 * mini(level, 2) + 0.18
+
+static func tower_base(type_id: String, level: int, spec: String = "") -> ArrayMesh:
+	return _cached("tb_%s_%d_%s" % [type_id, level, spec], func():
 		var b := builder()
-		if type_id == "cannon":
-			var h := 0.7 + 0.25 * tier
-			b.add(cyl(1.0, 1.1, 0.4, 6), xf(Vector3(0, 0.2, 0)), P.STONE_DARK)
-			b.add(cyl(0.78, 0.88, h, 6), xf(Vector3(0, 0.4 + h * 0.5, 0)), P.STONE)
-			var top := 0.4 + h
-			for i in 6:
-				var a := TAU * i / 6.0
-				b.add(box(0.3, 0.3, 0.3), xf(Vector3(cos(a) * 0.78, top + 0.12, sin(a) * 0.78), Vector3(0, -a, 0)), P.STONE_DARK)
-			if tier >= 1:
-				b.add(cyl(0.9, 0.9, 0.12, 6), xf(Vector3(0, 0.4 + h * 0.4, 0)), P.IRON if tier == 1 else P.GOLD)
-		else:
-			var h := 1.2 + 0.35 * tier
-			b.add(cyl(0.85, 0.95, 0.35, 6), xf(Vector3(0, 0.175, 0)), P.STONE_DARK)
-			b.add(cyl(0.48, 0.62, h, 6), xf(Vector3(0, 0.35 + h * 0.5, 0)), P.WOOD)
-			for i in 3:
-				var a := TAU * i / 3.0 + 0.5
-				b.add(box(0.12, h, 0.12), xf(Vector3(cos(a) * 0.55, 0.35 + h * 0.5, sin(a) * 0.55), Vector3(0, 0, 0.08)), P.WOOD_DARK)
-			b.add(cyl(0.74, 0.6, 0.18, 6), xf(Vector3(0, 0.35 + h + 0.09, 0)), P.WOOD_DARK)
-			if tier >= 1:
-				b.add(cyl(0.66, 0.66, 0.14, 6), xf(Vector3(0, 0.35 + h * 0.45, 0)), P.STONE)
-			if tier >= 2:
+		var t := mini(level, 2)
+		var accent: Color = SPEC_COLORS.get(spec, P.GOLD)
+		match type_id:
+			"cannon":
+				var h := 0.7 + 0.25 * t
+				b.add(cyl(1.0, 1.1, 0.4, 6), xf(Vector3(0, 0.2, 0)), P.STONE_DARK)
+				b.add(cyl(0.78, 0.88, h, 6), xf(Vector3(0, 0.4 + h * 0.5, 0)), P.STONE)
 				for i in 6:
 					var a := TAU * i / 6.0
-					b.add(box(0.18, 0.28, 0.18), xf(Vector3(cos(a) * 0.68, 0.35 + h + 0.3, sin(a) * 0.68)), P.GOLD)
+					b.add(box(0.3, 0.3, 0.3), xf(Vector3(cos(a) * 0.78, 0.4 + h + 0.12, sin(a) * 0.78), Vector3(0, -a, 0)), P.STONE_DARK)
+				if t >= 1:
+					b.add(cyl(0.9, 0.9, 0.12, 6), xf(Vector3(0, 0.4 + h * 0.4, 0)), P.IRON if t == 1 else P.GOLD)
+				if level == 3:
+					b.add(cyl(0.95, 0.95, 0.14, 6), xf(Vector3(0, 0.4 + h * 0.75, 0)), accent)
+			"frost":
+				var h := 1.5 + 0.3 * t
+				b.add(cyl(0.85, 0.95, 0.35, 6), xf(Vector3(0, 0.175, 0)), P.STONE_DARK)
+				b.add(cyl(0.3, 0.45, h, 6), xf(Vector3(0, 0.35 + h * 0.5, 0)), P.STONE)
+				var shards := 3 + t
+				for i in shards:
+					var a := TAU * i / shards
+					var sh := 0.8 + 0.25 * t
+					b.add(cyl(0.0, 0.2, sh, 4), xf(Vector3(cos(a) * 0.55, 0.35 + sh * 0.45, sin(a) * 0.55), Vector3(sin(a) * 0.35, 0, -cos(a) * 0.35)), P.CRYSTAL.lightened(0.25), 0.03)
+				if level == 3:
+					for i in 4:
+						var a := TAU * i / 4.0 + 0.4
+						b.add(cyl(0.0, 0.16, 0.9, 4), xf(Vector3(cos(a) * 0.75, 0.6, sin(a) * 0.75), Vector3(sin(a) * 0.6, 0, -cos(a) * 0.6)), accent, 0.04)
+			"arcane":
+				var h := 1.8 + 0.35 * t
+				b.add(cyl(0.85, 0.95, 0.35, 4), xf(Vector3(0, 0.175, 0), Vector3(0, PI * 0.25, 0)), P.STONE_DARK)
+				b.add(cyl(0.28, 0.5, h, 4), xf(Vector3(0, 0.35 + h * 0.5, 0), Vector3(0, PI * 0.25, 0)), Color(0.3, 0.28, 0.38))
+				for i in 4:
+					var a := TAU * i / 4.0
+					b.add(box(0.08, 0.3, 0.08), xf(Vector3(cos(a) * 0.42, 0.7 + 0.3 * t, sin(a) * 0.42)), Color(0.7, 0.45, 1.0), 0.0, 0.0)
+				if t >= 2:
+					b.add(cyl(0.55, 0.55, 0.1, 4), xf(Vector3(0, 0.35 + h * 0.6, 0), Vector3(0, PI * 0.25, 0)), P.GOLD)
+				if level == 3:
+					b.add(cyl(0.62, 0.62, 0.14, 8), xf(Vector3(0, 0.35 + h * 0.85, 0)), accent)
+			"flame":
+				b.add(cyl(0.9, 1.0, 0.4, 6), xf(Vector3(0, 0.2, 0)), P.STONE_DARK)
+				b.add(cyl(0.55, 0.7, 0.4 + 0.15 * t, 6), xf(Vector3(0, 0.6 + 0.075 * t, 0)), P.STONE)
+				b.add(cyl(0.8, 0.5, 0.35, 8), xf(Vector3(0, 0.95 + 0.15 * t - 0.1, 0)), P.IRON)
+				if t >= 1:
+					b.add(cyl(0.82, 0.82, 0.08, 8), xf(Vector3(0, 1.05 + 0.15 * t - 0.1, 0)), P.GOLD if t == 2 else P.IRON.lightened(0.2))
+				if level == 3 and spec == "napalm":
+					for sx in [-0.45, 0.45]:
+						b.add(cyl(0.18, 0.18, 0.7, 8), xf(Vector3(sx, 0.75, -0.55)), accent)
+				elif level == 3:
+					b.add(cyl(0.86, 0.86, 0.1, 8), xf(Vector3(0, 0.55, 0)), accent)
+			"mine":
+				b.add(box(1.7, 0.25, 1.7), xf(Vector3(0, 0.12, 0)), P.DIRT)
+				b.add(box(1.2, 0.8 + 0.15 * t, 1.0), xf(Vector3(-0.15, 0.62 + 0.07 * t, -0.15)), P.WOOD)
+				b.add(box(1.4, 0.12, 1.25), xf(Vector3(-0.15, 1.08 + 0.15 * t, -0.15), Vector3(0, 0, 0.25)), P.WOOD_DARK)
+				b.add(box(0.45, 0.55, 0.06), xf(Vector3(-0.15, 0.5, 0.36)), P.BLACK)
+				for i in 2 + t * 2:
+					b.add(ball(0.13, 5, 3), xf(Vector3(0.45 + 0.12 * (i % 3), 0.3 + 0.1 * int(i / 3), 0.45 - 0.1 * (i % 2))), P.GOLD, 0.03)
+				if level == 3 and spec == "banner":
+					b.add(cyl(0.05, 0.05, 2.6, 6), xf(Vector3(0.6, 1.45, -0.6)), P.WOOD_DARK)
+					b.add(box(0.05, 0.6, 0.85), xf(Vector3(0.6, 2.4, -0.17)), accent)
+				elif level == 3:
+					b.add(ball(0.5, 8, 4), xf(Vector3(0.45, 0.4, 0.45), Vector3.ZERO, Vector3(1, 0.6, 1)), accent, 0.04)
+			_:
+				var h := 1.2 + 0.35 * t
+				b.add(cyl(0.85, 0.95, 0.35, 6), xf(Vector3(0, 0.175, 0)), P.STONE_DARK)
+				b.add(cyl(0.48, 0.62, h, 6), xf(Vector3(0, 0.35 + h * 0.5, 0)), P.WOOD)
+				for i in 3:
+					var a := TAU * i / 3.0 + 0.5
+					b.add(box(0.12, h, 0.12), xf(Vector3(cos(a) * 0.55, 0.35 + h * 0.5, sin(a) * 0.55), Vector3(0, 0, 0.08)), P.WOOD_DARK)
+				b.add(cyl(0.74, 0.6, 0.18, 6), xf(Vector3(0, 0.35 + h + 0.09, 0)), P.WOOD_DARK)
+				if t >= 1:
+					b.add(cyl(0.66, 0.66, 0.14, 6), xf(Vector3(0, 0.35 + h * 0.45, 0)), P.STONE)
+				if t >= 2:
+					for i in 6:
+						var a := TAU * i / 6.0
+						b.add(box(0.18, 0.28, 0.18), xf(Vector3(cos(a) * 0.68, 0.35 + h + 0.3, sin(a) * 0.68)), accent if level == 3 else P.GOLD)
 		return b.commit())
 
-static func tower_head(type_id: String, tier: int) -> ArrayMesh:
-	return _cached("th_%s_%d" % [type_id, tier], func():
+static func tower_head(type_id: String, level: int, spec: String = "") -> ArrayMesh:
+	return _cached("th_%s_%d_%s" % [type_id, level, spec], func():
 		var b := builder()
-		if type_id == "cannon":
-			var s := 1.0 + 0.12 * tier
-			b.add(box(0.75 * s, 0.35, 0.7 * s), xf(Vector3(0, 0.15, -0.1)), P.WOOD_DARK)
-			b.add(cyl(0.2 * s, 0.27 * s, 1.15 * s, 8), xf(Vector3(0, 0.5, 0.3), Vector3(PI * 0.5 - 0.25, 0, 0)), P.IRON)
-			b.add(cyl(0.27 * s, 0.27 * s, 0.12, 8), xf(Vector3(0, 0.62, 0.82 * s), Vector3(PI * 0.5 - 0.25, 0, 0)), P.GOLD if tier >= 2 else P.IRON.darkened(0.2))
-		else:
-			var s := 1.0 + 0.1 * tier
-			b.add(box(0.18, 0.18, 0.95 * s), xf(Vector3(0, 0.2, 0.05)), P.WOOD_DARK)
-			b.add(box(1.15 * s, 0.08, 0.1), xf(Vector3(0, 0.22, 0.38), Vector3(0, 0, 0)), P.IRON if tier < 2 else P.GOLD)
-			b.add(box(0.06, 0.06, 0.75 * s), xf(Vector3(0, 0.32, 0.25)), P.WHITE)
-			if tier >= 1:
-				b.add(cyl(0.0, 0.14, 0.3, 4), xf(Vector3(0, 0.55, -0.3)), P.CRYSTAL)
+		var t := mini(level, 2)
+		var accent: Color = SPEC_COLORS.get(spec, P.GOLD)
+		match type_id:
+			"cannon":
+				var s := 1.0 + 0.12 * t
+				b.add(box(0.75 * s, 0.35, 0.7 * s), xf(Vector3(0, 0.15, -0.1)), P.WOOD_DARK)
+				if spec == "mortar":
+					b.add(cyl(0.4, 0.34, 0.9, 8), xf(Vector3(0, 0.6, 0.15), Vector3(0.45, 0, 0)), P.IRON)
+					b.add(cyl(0.42, 0.42, 0.12, 8), xf(Vector3(0, 0.98, 0.33), Vector3(0.45, 0, 0)), accent)
+				elif spec == "cluster":
+					for sx in [-0.2, 0.2]:
+						b.add(cyl(0.16, 0.2, 1.1, 8), xf(Vector3(sx, 0.5, 0.3), Vector3(PI * 0.5 - 0.25, 0, 0)), P.IRON)
+						b.add(cyl(0.2, 0.2, 0.1, 8), xf(Vector3(sx, 0.62, 0.84), Vector3(PI * 0.5 - 0.25, 0, 0)), accent)
+				else:
+					b.add(cyl(0.2 * s, 0.27 * s, 1.15 * s, 8), xf(Vector3(0, 0.5, 0.3), Vector3(PI * 0.5 - 0.25, 0, 0)), P.IRON)
+					b.add(cyl(0.27 * s, 0.27 * s, 0.12, 8), xf(Vector3(0, 0.62, 0.82 * s), Vector3(PI * 0.5 - 0.25, 0, 0)), P.GOLD if t >= 2 else P.IRON.darkened(0.2))
+			"frost":
+				var c := 0.32 + 0.06 * t
+				var col := accent if level == 3 else P.CRYSTAL.lightened(0.35)
+				b.add(cyl(0.0, c, c * 1.6, 4), xf(Vector3(0, 0.35 + c * 0.8, 0)), col, 0.02)
+				b.add(cyl(c, 0.0, c * 1.2, 4), xf(Vector3(0, 0.35 - c * 0.6 + 0.0, 0)), col.darkened(0.1), 0.02)
+			"arcane":
+				var c := 0.3 + 0.05 * t
+				var col := accent if level == 3 else Color(0.72, 0.45, 1.0)
+				b.add(cyl(0.0, c, c * 1.3, 4), xf(Vector3(0, 0.45 + c * 0.65, 0)), col, 0.0, 0.06)
+				b.add(cyl(c, 0.0, c * 1.3, 4), xf(Vector3(0, 0.45 - c * 0.65, 0)), col.darkened(0.15), 0.0, 0.06)
+				if spec == "chain":
+					for k in 2:
+						b.add(cyl(c * 1.5, c * 1.5, 0.06, 10), xf(Vector3(0, 0.3 + 0.3 * k, 0)), Color(0.8, 0.5, 0.25))
+				elif spec == "disintegrate":
+					b.add(ball(0.22, 8, 4), xf(Vector3(0, 0.45, 0.4), Vector3.ZERO, Vector3(1, 1, 0.4)), Color(1, 0.75, 0.95))
+			"flame":
+				var col := accent if level == 3 else Color(1.0, 0.55, 0.15)
+				b.add(cyl(0.0, 0.45, 0.8, 5), xf(Vector3(0, 0.35, -0.05)), col, 0.08)
+				b.add(cyl(0.0, 0.3, 0.6, 5), xf(Vector3(0.12, 0.35, 0.05)), Color(1.0, 0.85, 0.3), 0.06)
+				var nl := 0.9 if spec == "inferno" else 0.55
+				b.add(cyl(0.1, 0.16, nl, 6), xf(Vector3(0, 0.45, 0.4 + nl * 0.3), Vector3(PI * 0.5, 0, 0)), P.IRON)
+			"mine":
+				b.add(ball(0.12, 5, 3), xf(Vector3(0.5, 0.0, 0.5)), P.GOLD)
+			_:
+				var s := 1.0 + 0.1 * t
+				if spec == "gatling":
+					for k in 3:
+						var a := TAU * k / 3.0
+						b.add(cyl(0.05, 0.05, 0.9, 6), xf(Vector3(cos(a) * 0.1, 0.25 + sin(a) * 0.1, 0.35), Vector3(PI * 0.5, 0, 0)), P.IRON)
+					b.add(cyl(0.18, 0.18, 0.3, 8), xf(Vector3(0, 0.25, 0.0), Vector3(PI * 0.5, 0, 0)), accent)
+				elif spec == "sniper":
+					b.add(box(0.14, 0.14, 1.7), xf(Vector3(0, 0.25, 0.4)), P.WOOD_DARK)
+					b.add(box(0.9, 0.06, 0.08), xf(Vector3(0, 0.25, 0.9)), accent)
+					b.add(cyl(0.06, 0.06, 0.4, 6), xf(Vector3(0, 0.38, 0.2), Vector3(PI * 0.5, 0, 0)), P.BLACK)
+				else:
+					b.add(box(0.18, 0.18, 0.95 * s), xf(Vector3(0, 0.2, 0.05)), P.WOOD_DARK)
+					b.add(box(1.15 * s, 0.08, 0.1), xf(Vector3(0, 0.22, 0.38)), P.IRON if t < 2 else P.GOLD)
+					b.add(box(0.06, 0.06, 0.75 * s), xf(Vector3(0, 0.32, 0.25)), P.WHITE)
+				if t >= 1:
+					b.add(cyl(0.0, 0.14, 0.3, 4), xf(Vector3(0, 0.55, -0.3)), P.CRYSTAL)
 		return b.commit())
 
 # ---------------------------------------------------------------- enemies
+# Modeled facing +Z with the origin at the feet.
 
 static func enemy(type_id: String) -> ArrayMesh:
 	return _cached("en_" + type_id, func():
@@ -267,10 +384,8 @@ static func enemy(type_id: String) -> ArrayMesh:
 				b.add(cyl(0.0, 0.2, 0.5, 5), xf(Vector3(0, 0.75, 0.38), Vector3(PI * 0.5, 0, 0)), col.lightened(0.15))
 				b.add(cyl(0.0, 0.08, 0.35, 4), xf(Vector3(0.12, 1.0, 0.0), Vector3(-0.5, 0, 0.3)), col.darkened(0.3))
 				b.add(cyl(0.0, 0.08, 0.35, 4), xf(Vector3(-0.12, 1.0, 0.0), Vector3(-0.5, 0, -0.3)), col.darkened(0.3))
-				b.add(box(0.07, 0.07, 0.05), xf(Vector3(0.1, 0.8, 0.5)), P.BLACK, 0.0, 0.0)
-				b.add(box(0.07, 0.07, 0.05), xf(Vector3(-0.1, 0.8, 0.5)), P.BLACK, 0.0, 0.0)
-				b.add(box(0.1, 0.35, 0.12), xf(Vector3(0.14, 0.18, 0)), col.darkened(0.35))
-				b.add(box(0.1, 0.35, 0.12), xf(Vector3(-0.14, 0.18, 0)), col.darkened(0.35))
+				_eyes(b, 0.8, 0.5, 0.1, 0.07)
+				_feet(b, col, 0.14, 0.1, 0.35)
 			"brute":
 				b.add(ball(0.6, 6, 4), xf(Vector3(0, 0.85, 0), Vector3.ZERO, Vector3(1.2, 1.0, 1.0)), col, 0.05)
 				b.add(box(1.1, 0.25, 0.9), xf(Vector3(0, 1.3, -0.05)), P.STONE_DARK)
@@ -281,23 +396,95 @@ static func enemy(type_id: String) -> ArrayMesh:
 				b.add(cyl(0.0, 0.06, 0.25, 4), xf(Vector3(-0.14, 1.15, 0.72), Vector3(-1.2, 0, 0)), P.WHITE)
 				b.add(box(0.08, 0.06, 0.04), xf(Vector3(0.1, 1.32, 0.76)), P.GOLD, 0.0, 0.0)
 				b.add(box(0.08, 0.06, 0.04), xf(Vector3(-0.1, 1.32, 0.76)), P.GOLD, 0.0, 0.0)
-				b.add(box(0.3, 0.4, 0.35), xf(Vector3(0.3, 0.2, 0)), col.darkened(0.35))
-				b.add(box(0.3, 0.4, 0.35), xf(Vector3(-0.3, 0.2, 0)), col.darkened(0.35))
+				_feet(b, col, 0.3, 0.3, 0.4)
+			"swarm":
+				b.add(ball(0.45, 6, 3), xf(Vector3(0, 0.4, 0), Vector3.ZERO, Vector3(1.0, 0.6, 1.3)), col, 0.03)
+				b.add(ball(0.22, 5, 3), xf(Vector3(0, 0.45, 0.55)), col.darkened(0.2))
+				for k in 3:
+					for sx in [-1.0, 1.0]:
+						b.add(box(0.5, 0.06, 0.06), xf(Vector3(sx * 0.4, 0.2, -0.25 + 0.25 * k), Vector3(0, 0, sx * 0.5)), P.BLACK)
+				_eyes(b, 0.52, 0.72, 0.1, 0.08)
+			"shield":
+				b.add(ball(0.42, 6, 4), xf(Vector3(0, 0.75, 0)), col, 0.03)
+				b.add(ball(0.3, 6, 3), xf(Vector3(0, 1.3, 0.05)), P.STONE)
+				b.add(cyl(0.0, 0.32, 0.35, 6), xf(Vector3(0, 1.6, 0.05)), P.STONE_DARK)
+				b.add(box(0.95, 1.1, 0.12), xf(Vector3(0, 0.8, 0.5)), Color(0.4, 0.65, 1.0), 0.0, 0.04)
+				b.add(box(0.2, 0.7, 0.14), xf(Vector3(0, 0.8, 0.52)), P.GOLD, 0.0, 0.0)
+				_feet(b, col, 0.2, 0.2, 0.3)
+			"healer":
+				b.add(cyl(0.18, 0.5, 1.2, 6), xf(Vector3(0, 0.6, 0)), col, 0.02)
+				b.add(ball(0.26, 6, 3), xf(Vector3(0, 1.35, 0)), Color(0.95, 0.85, 0.7))
+				b.add(cyl(0.0, 0.3, 0.4, 6), xf(Vector3(0, 1.62, 0)), col.darkened(0.15))
+				b.add(box(0.32, 0.1, 0.1), xf(Vector3(0, 2.1, 0)), P.WHITE, 0.0, 0.0)
+				b.add(box(0.1, 0.32, 0.1), xf(Vector3(0, 2.1, 0)), P.WHITE, 0.0, 0.0)
+				b.add(cyl(0.03, 0.03, 1.8, 5), xf(Vector3(0.45, 0.9, 0.1)), P.WOOD_DARK)
+				_eyes(b, 1.4, 0.24, 0.08, 0.06)
+			"splitter":
+				b.add(ball(0.4, 6, 4), xf(Vector3(0, 0.6, 0)), col, 0.06)
+				b.add(ball(0.3, 6, 3), xf(Vector3(0.35, 0.85, -0.1)), col.lightened(0.1), 0.05)
+				b.add(ball(0.28, 6, 3), xf(Vector3(-0.32, 0.9, 0.05)), col.darkened(0.1), 0.05)
+				b.add(ball(0.22, 5, 3), xf(Vector3(0.05, 1.15, 0.1)), col.lightened(0.2), 0.04)
+				_eyes(b, 0.75, 0.38, 0.12, 0.08)
+				_feet(b, col, 0.2, 0.15, 0.25)
+			"flyer":
+				b.add(ball(0.32, 6, 4), xf(Vector3(0, 0.5, 0), Vector3.ZERO, Vector3(1.0, 0.9, 1.3)), col, 0.03)
+				for sx in [-1.0, 1.0]:
+					b.add(box(0.9, 0.06, 0.55), xf(Vector3(sx * 0.6, 0.6, -0.05), Vector3(0, 0, sx * 0.35)), col.darkened(0.25))
+					b.add(cyl(0.0, 0.07, 0.25, 4), xf(Vector3(sx * 0.15, 0.85, 0.1), Vector3(0, 0, -sx * 0.3)), col.darkened(0.3))
+				_eyes(b, 0.58, 0.4, 0.1, 0.07)
+			"burrower":
+				b.add(ball(0.42, 6, 4), xf(Vector3(0, 0.45, -0.05), Vector3.ZERO, Vector3(1.0, 0.85, 1.35)), col, 0.04)
+				b.add(cyl(0.0, 0.14, 0.3, 5), xf(Vector3(0, 0.45, 0.6), Vector3(PI * 0.5, 0, 0)), Color(0.95, 0.6, 0.65))
+				for sx in [-1.0, 1.0]:
+					for k in 3:
+						b.add(cyl(0.0, 0.04, 0.22, 3), xf(Vector3(sx * 0.32 + sx * 0.04 * k, 0.18, 0.4), Vector3(PI * 0.5, 0, 0)), P.WHITE)
+				_eyes(b, 0.62, 0.48, 0.12, 0.05)
+			"ghost":
+				b.add(cyl(0.12, 0.5, 1.1, 7), xf(Vector3(0, 0.75, 0)), col, 0.08)
+				b.add(ball(0.38, 7, 4), xf(Vector3(0, 1.35, 0)), col.lightened(0.1), 0.03)
+				for k in 4:
+					var a := TAU * k / 4.0
+					b.add(cyl(0.12, 0.0, 0.35, 4), xf(Vector3(cos(a) * 0.35, 0.12, sin(a) * 0.35)), col.darkened(0.1))
+				_eyes(b, 1.38, 0.35, 0.13, 0.1)
 			_:
 				b.add(ball(0.42, 6, 4), xf(Vector3(0, 0.6, 0), Vector3.ZERO, Vector3(1.0, 1.05, 0.95)), col, 0.04)
 				b.add(ball(0.28, 6, 3), xf(Vector3(0, 1.08, 0.08)), col.lightened(0.12), 0.02)
 				b.add(cyl(0.0, 0.08, 0.3, 4), xf(Vector3(0.2, 1.33, 0.02), Vector3(0, 0, -0.5)), P.WHITE)
 				b.add(cyl(0.0, 0.08, 0.3, 4), xf(Vector3(-0.2, 1.33, 0.02), Vector3(0, 0, 0.5)), P.WHITE)
-				b.add(box(0.09, 0.09, 0.05), xf(Vector3(0.1, 1.12, 0.33)), P.BLACK, 0.0, 0.0)
-				b.add(box(0.09, 0.09, 0.05), xf(Vector3(-0.1, 1.12, 0.33)), P.BLACK, 0.0, 0.0)
-				b.add(box(0.18, 0.25, 0.22), xf(Vector3(0.18, 0.12, 0)), col.darkened(0.35))
-				b.add(box(0.18, 0.25, 0.22), xf(Vector3(-0.18, 0.12, 0)), col.darkened(0.35))
+				_eyes(b, 1.12, 0.33, 0.1, 0.09)
+				_feet(b, col, 0.18, 0.12, 0.25)
+		return b.commit())
+
+static func _eyes(b: Builder, y: float, z: float, spread: float, size: float) -> void:
+	for sx in [-1.0, 1.0]:
+		b.add(box(size, size, 0.05), xf(Vector3(sx * spread, y, z)), P.BLACK, 0.0, 0.0)
+
+static func _feet(b: Builder, col: Color, spread: float, w: float, h: float) -> void:
+	for sx in [-1.0, 1.0]:
+		b.add(box(w, h, w * 1.2), xf(Vector3(sx * spread, h * 0.5, 0)), col.darkened(0.35))
+
+static func dirt_mound() -> ArrayMesh:
+	return _cached("mound", func():
+		var b := builder()
+		b.add(ball(0.55, 6, 3), xf(Vector3(0, 0.0, 0), Vector3.ZERO, Vector3(1.2, 0.45, 1.4)), P.DIRT, 0.12, 0.08)
+		b.add(ball(0.2, 5, 3), xf(Vector3(0.4, 0.05, -0.4)), P.DIRT_DARK, 0.06)
 		return b.commit())
 
 # ---------------------------------------------------------------- misc
 
 static func projectile(kind: String) -> ArrayMesh:
 	return _cached("pr_" + kind, func():
+		if kind == "orb":
+			var m := ball(0.22, 8, 4)
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = Color(0.8, 0.55, 1.0)
+			mat.emission_enabled = true
+			mat.emission = Color(0.7, 0.35, 1.0)
+			mat.emission_energy_multiplier = 2.5
+			var out := ArrayMesh.new()
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, m.surface_get_arrays(0))
+			out.surface_set_material(0, mat)
+			return out
 		var b := builder()
 		if kind == "bolt":
 			b.add(box(0.07, 0.07, 0.6), xf(Vector3.ZERO), P.WOOD_DARK, 0.0, 0.0)
@@ -305,6 +492,23 @@ static func projectile(kind: String) -> ArrayMesh:
 		else:
 			b.add(ball(0.22, 6, 4), xf(Vector3.ZERO), P.BLACK.lightened(0.15), 0.0, 0.05)
 		return b.commit())
+
+## Unit-length glowing beam along +Y (scaled/oriented by the tower each frame).
+static func beam_mesh(damage_type: String) -> ArrayMesh:
+	return _cached("beam_" + damage_type, func():
+		var m := cyl(0.07, 0.07, 1.0, 6)
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var c := Color(1.0, 0.55, 0.15) if damage_type == "fire" else Color(1.0, 0.45, 0.95)
+		mat.albedo_color = Color(c, 0.85)
+		mat.emission_enabled = true
+		mat.emission = c
+		mat.emission_energy_multiplier = 3.0
+		var out := ArrayMesh.new()
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, m.surface_get_arrays(0))
+		out.surface_set_material(0, mat)
+		return out)
 
 static func range_disc(tint: Color = Color.WHITE) -> ArrayMesh:
 	return _cached("disc_" + tint.to_html(), func():

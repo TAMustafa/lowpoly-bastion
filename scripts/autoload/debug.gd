@@ -8,6 +8,8 @@ extends Node
 ##   --select               select a tower and preview its upgrade shortly before the screenshot
 ##   --focus-cannon         keep the camera on the first cannon
 ##   --fx-markers           draw a red pillar at every explosion point
+##   --spec-flip            bot picks the other specialization than usual
+##   --gold=<n>             extra starting gold for autoplay (exercise late-game specializations)
 
 const Defs = preload("res://scripts/data/defs.gd")
 
@@ -20,11 +22,15 @@ var speed := 3.0
 var select_tower := false
 var focus_cannon := false
 var fx_markers := false
+var extra_gold := 0
+var spec_flip := false
 
 var _frame := 0
 var _main
 var _think := 0.0
-var _candidates: Array[Vector2i] = []
+var _cells: Array[Vector2i] = []
+## Build order the bot cycles through (mixes damage types so every enemy trait is covered).
+const BOT_ORDER := ["bolt", "cannon", "frost", "arcane", "bolt", "mine", "flame", "arcane", "cannon", "bolt", "frost", "flame"]
 var _build_count := 0
 
 func _ready() -> void:
@@ -36,6 +42,7 @@ func _ready() -> void:
 			"--select": select_tower = true
 			"--focus-cannon": focus_cannon = true
 			"--fx-markers": fx_markers = true
+			"--spec-flip": spec_flip = true
 			_:
 				if arg.begins_with("--shot="):
 					shot_path = arg.trim_prefix("--shot=")
@@ -43,6 +50,8 @@ func _ready() -> void:
 					shot_frames = int(arg.trim_prefix("--frames="))
 				elif arg.begins_with("--difficulty="):
 					difficulty = arg.trim_prefix("--difficulty=")
+				elif arg.begins_with("--gold="):
+					extra_gold = int(arg.trim_prefix("--gold="))
 				elif arg.begins_with("--speed="):
 					speed = float(arg.trim_prefix("--speed="))
 	set_process(shot_path != "" or focus_cannon or select_tower)
@@ -73,15 +82,14 @@ func _start_autoplay() -> void:
 	_main.game_over.connect(_on_game_over)
 	_main.start_game(difficulty)
 	_main.set_speed(speed)
+	Game.earn(extra_gold)
+	if sim:
+		_main.waves.wave_started.connect(func(n): print("  wave %d  lives=%d gold=%d towers=%s" % [n, Game.lives, Game.gold, _tower_summary()]))
 	var map = _main.map
-	var cells: Array[Vector2i] = []
 	for y in map.height:
 		for x in map.width:
-			var c := Vector2i(x, y)
-			if map.is_buildable(c):
-				cells.append(c)
-	cells.sort_custom(func(a, b): return map.path_coverage(a, 6.5) > map.path_coverage(b, 6.5))
-	_candidates = cells
+			if map.is_buildable(Vector2i(x, y)):
+				_cells.append(Vector2i(x, y))
 
 func _process(_delta: float) -> void:
 	_frame += 1
@@ -112,7 +120,7 @@ func _physics_process(delta: float) -> void:
 	_think -= delta
 	if _think > 0.0:
 		return
-	_think = 0.5
+	_think = 0.5 if extra_gold == 0 else 0.1
 	if _main.wave_index() == 0:
 		_main.request_next_wave()
 	_bot_spend()
@@ -120,22 +128,58 @@ func _physics_process(delta: float) -> void:
 func _bot_spend() -> void:
 	var towers: Dictionary = _main.towers
 	if towers.size() < 3 + _main.wave_index():
-		var type_id: String = Defs.TOWER_ORDER[1] if _build_count % 3 == 1 else Defs.TOWER_ORDER[0]
+		var type_id: String = BOT_ORDER[_build_count % BOT_ORDER.size()]
 		if Game.gold < Defs.build_cost(type_id):
 			return
-		for c in _candidates:
-			if not towers.has(c):
-				if _main.try_build(type_id, c):
-					_build_count += 1
-				return
+		var cell := _best_cell(type_id)
+		if cell.x >= 0 and _main.try_build(type_id, cell):
+			_build_count += 1
+		return
 	var cheapest = null
 	for t in towers.values():
-		if t.upgrade_cost() > 0 and (cheapest == null or t.upgrade_cost() < cheapest.upgrade_cost()):
+		if t.next_cost() > 0 and (cheapest == null or t.next_cost() < cheapest.next_cost()):
 			cheapest = t
-	if cheapest != null and Game.gold >= cheapest.upgrade_cost():
+	if cheapest == null or Game.gold < cheapest.next_cost():
+		return
+	if cheapest.needs_spec():
+		var options: Array = cheapest.spec_options()
+		_main.try_specialize(cheapest, options[(cheapest.cell.x + (1 if spec_flip else 0)) % options.size()]["id"])
+	else:
 		_main.try_upgrade(cheapest)
 
+func _flight_distance(p: Vector3) -> float:
+	var a: Vector3 = _main.waypoints[0]
+	var b: Vector3 = _main.waypoints[-1]
+	var closest := Geometry3D.get_closest_point_to_segment(p, a, b)
+	return Vector2(p.x - closest.x, p.z - closest.z).length()
+
+## Most path coverage for the tower's range (mines go where nothing else fits).
+func _best_cell(type_id: String) -> Vector2i:
+	var map = _main.map
+	var r := float(Defs.TOWERS[type_id]["tiers"][0]["range"])
+	var best := Vector2i(-1, -1)
+	var best_score := -INF
+	for c in _cells:
+		if _main.towers.has(c):
+			continue
+		var cover: int = map.path_coverage(c, maxf(r, 3.0))
+		var score := -float(cover) if type_id == "mine" else float(cover)
+		# Anti-air towers also value covering the flyers' straight line from spawn to castle.
+		if Defs.TOWERS[type_id]["hits_air"] and _flight_distance(map.cell_to_world(c)) <= r:
+			score += 6.0
+		if score > best_score:
+			best_score = score
+			best = c
+	return best
+
+func _tower_summary() -> String:
+	var parts := []
+	for t in _main.towers.values():
+		parts.append("%s%d%s" % [t.type_id.left(3), t.level() + 1, ("/" + t.spec) if t.spec != "" else ""])
+	return ",".join(parts)
+
 func _on_game_over(won: bool, summary: Dictionary) -> void:
+	print("  leaked by type: ", summary["leaked_types"])
 	print("SIM_RESULT difficulty=%s won=%s lives=%d wave=%d towers=%d kills=%d leaked=%d gold_earned=%d" % [
 		difficulty, won, Game.lives, summary["wave"], _main.towers.size(), summary["kills"], summary["leaked"], Game.gold_earned])
 	if sim:

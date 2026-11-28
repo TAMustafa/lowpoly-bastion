@@ -26,6 +26,13 @@ func _init() -> void:
 	_save("error", _error())
 	_save("victory", _victory())
 	_save("defeat", _defeat())
+	_save("frost", _frost())
+	_save("zap", _zap())
+	_save("orb", _orb())
+	_save("flame", _flame())
+	_save("beam", _beam())
+	_save("heal", _heal())
+	_save("income", _income())
 	_save("music_calm", _music(false), 0.8)
 	_save("music_battle", _music(true), 0.8)
 	print("audio generated")
@@ -231,6 +238,50 @@ func _defeat() -> PackedFloat32Array:
 	for i in notes.size():
 		_tone(b, i * 0.3, 0.7, midi(notes[i]), midi(notes[i]), 0.5, "tri", 0.01, 3)
 	_tone(b, 1.2, 1.2, midi(45), midi(45), 0.5, "sine", 0.02, 2)
+	return b
+
+func _frost() -> PackedFloat32Array:
+	var b := _buf(0.7)
+	for m in [96, 100, 103]:
+		_tone(b, 0, 0.6, midi(m), midi(m - 2), 0.25, "sine", 0.01, 5)
+	_noise(b, 0, 0.5, 0.3, 6, 0.9)
+	return b
+
+func _zap() -> PackedFloat32Array:
+	var b := _buf(0.3)
+	_noise(b, 0, 0.25, 0.8, 14, 1.0)
+	_tone(b, 0, 0.25, 900, 220, 0.5, "square", 0.001, 12)
+	return b
+
+func _orb() -> PackedFloat32Array:
+	var b := _buf(0.3)
+	_tone(b, 0, 0.28, 520, 900, 0.6, "sine", 0.01, 8)
+	_tone(b, 0, 0.28, 780, 1350, 0.25, "tri", 0.01, 9)
+	return b
+
+func _flame() -> PackedFloat32Array:
+	var b := _buf(0.35)
+	_noise(b, 0, 0.35, 0.8, 5, 0.18)
+	_noise(b, 0, 0.1, 0.3, 30, 0.6)
+	return b
+
+func _beam() -> PackedFloat32Array:
+	var b := _buf(0.25)
+	_tone(b, 0, 0.25, 180, 180, 0.4, "saw", 0.02, 0.0)
+	_tone(b, 0, 0.25, 360, 362, 0.3, "sine", 0.02, 0.0)
+	_lowpass(b, 0.3)
+	return b
+
+func _heal() -> PackedFloat32Array:
+	var b := _buf(0.6)
+	_tone(b, 0, 0.5, midi(84), midi(84), 0.4, "sine", 0.02, 5)
+	_tone(b, 0.08, 0.5, midi(91), midi(91), 0.3, "sine", 0.02, 5)
+	return b
+
+func _income() -> PackedFloat32Array:
+	var b := _buf(0.7)
+	for i in 4:
+		_tone(b, i * 0.06, 0.4, midi(88 + i * 2), midi(88 + i * 2), 0.35, "sine", 0.001, 9)
 	return b
 
 # ---------------------------------------------------------------- music

@@ -31,11 +31,13 @@ const GRUNT := Color(0.898, 0.451, 0.451)
 const RUNNER := Color(1.0, 0.718, 0.302)
 const BRUTE := Color(0.584, 0.459, 0.804)
 
+const ENEMY_COLORS := {
+	"grunt": GRUNT, "runner": RUNNER, "brute": BRUTE,
+	"swarm": Color(0.45, 0.62, 0.25), "shield": Color(0.35, 0.45, 0.75),
+	"healer": Color(0.35, 0.75, 0.5), "splitter": Color(0.85, 0.35, 0.7),
+	"flyer": Color(0.42, 0.3, 0.55), "burrower": Color(0.55, 0.4, 0.3),
+	"ghost": Color(0.85, 0.9, 0.98),
+}
+
 static func enemy_color(type_id: String) -> Color:
-	match type_id:
-		"runner":
-			return RUNNER
-		"brute":
-			return BRUTE
-		_:
-			return GRUNT
+	return ENEMY_COLORS.get(type_id, GRUNT)
