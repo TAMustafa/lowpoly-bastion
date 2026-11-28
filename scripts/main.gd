@@ -16,6 +16,7 @@ const Combat = preload("res://scripts/game/combat.gd")
 const Effects = preload("res://scripts/game/effects.gd")
 const Targeting = preload("res://scripts/game/targeting.gd")
 const WaveDirector = preload("res://scripts/game/wave_director.gd")
+const WaveSpawnerScript = preload("res://scripts/game/wave_spawner.gd")
 const WorldBuilder = preload("res://scripts/game/world_builder.gd")
 const PlacementView = preload("res://scripts/game/placement_view.gd")
 const Hud = preload("res://scripts/ui/hud.gd")
@@ -44,6 +45,9 @@ var _right_press := Vector2.ZERO
 var _stats := {"kills": 0, "leaked": 0, "leaked_types": {}}
 var _wave_ui_key := ""
 var _seen_enemies := {}
+var _hover_enemy: EnemyScript = null
+var _mouse := Vector2.ZERO
+var _run_time := 0.0
 
 # ---------------------------------------------------------------- setup
 
@@ -70,7 +74,7 @@ func _ready() -> void:
 	add_child(hud)
 	_connect_hud()
 	Game.gold_changed.connect(_on_gold_changed)
-	Game.lives_changed.connect(func(v): hud.set_lives(v))
+	Game.lives_changed.connect(_on_lives_changed)
 	_show_menu()
 
 func _exit_tree() -> void:
@@ -88,6 +92,8 @@ func _connect_hud() -> void:
 	hud.restart_pressed.connect(func(): start_game(Game.difficulty_id))
 	hud.menu_pressed.connect(_show_menu)
 	hud.difficulty_chosen.connect(start_game)
+	hud.help_pressed.connect(_show_help)
+	hud.give_up_pressed.connect(func(): end_run(false))
 	hud.card.upgrade_pressed.connect(func(): try_upgrade(_selected))
 	hud.card.sell_pressed.connect(_sell_selected)
 	hud.card.target_set.connect(_set_target)
@@ -112,7 +118,8 @@ func _show_menu() -> void:
 	var best := {}
 	for id in Defs.DIFFICULTY_ORDER:
 		best[id] = Game.best_stars(Level.ID, id)
-	hud.show_menu(best)
+	rig.auto_orbit = true
+	hud.show_menu(best, "%s  ·  %d waves  ·  choose a difficulty" % [Level.NAME, Level.WAVES.size()])
 
 func _clear_run() -> void:
 	for c in _world.get_children():
@@ -135,13 +142,17 @@ func start_game(difficulty_id: String) -> void:
 	waves.wave_cleared.connect(_on_wave_cleared)
 	_stats = {"kills": 0, "leaked": 0, "leaked_types": {}}
 	_wave_ui_key = ""
+	_run_time = 0.0
+	_hover_enemy = null
 	state = State.PLAYING
+	rig.auto_orbit = false
+	rig.reset_view()
 	set_speed(1.0)
 	hud.show_game()
 	hud.set_wave(0, waves.total())
-	hud.set_lives(Game.lives)
+	_on_lives_changed(Game.lives)
 	_on_gold_changed(Game.gold)
-	hud.toast("Build towers, then press Space to start!", Palette.GOLD)
+	hud.banner(Level.NAME, "Build towers, then press Space to start the first wave", Palette.GOLD)
 
 func request_next_wave() -> void:
 	if state != State.PLAYING or not waves.can_call_next():
@@ -154,6 +165,12 @@ func request_next_wave() -> void:
 
 func _on_wave_started(number: int) -> void:
 	Audio.play("wave_start")
+	var fresh := []
+	for id in WaveSpawnerScript.summary(Level.WAVES[number - 1]):
+		if not _seen_enemies.has(id):
+			fresh.append(Defs.ENEMIES[id]["name"])
+	var sub := "Final wave!" if number == waves.total() else ("New: " + ", ".join(fresh) if not fresh.is_empty() else "")
+	hud.banner("Wave %d" % number, sub, Color(1.0, 0.45, 0.35) if number == waves.total() else Palette.GOLD)
 	combat.pay_income()
 	hud.set_wave(number, waves.total())
 	if _selected:
@@ -170,6 +187,7 @@ func _on_wave_cleared(number: int) -> void:
 func _physics_process(delta: float) -> void:
 	if state != State.PLAYING or get_tree().paused:
 		return
+	_run_time += delta
 	waves.update(delta)
 	Audio.set_battle(waves.spawning or not enemies.is_empty())
 	_update_wave_ui()
@@ -177,12 +195,17 @@ func _physics_process(delta: float) -> void:
 		_end(true)
 
 func _update_wave_ui() -> void:
+	hud.set_wave_progress(waves.progress(), waves.wave_active())
 	var st := waves.status()
-	var preview := waves.preview_text()
-	var key := "%s|%s|%s" % [st[0], st[1], preview]
+	var key := "%s|%s|%d" % [st[0], st[1], waves.wave_index]
 	if key != _wave_ui_key:
 		_wave_ui_key = key
-		hud.set_next_wave(st[0], st[1], preview)
+		hud.set_next_wave(st[0], st[1], waves.next_summary())
+
+## Ends the current run now ("Give up" in the pause menu; debug tools use won = true).
+func end_run(won: bool) -> void:
+	_set_paused(false)
+	_end(won)
 
 func _end(won: bool) -> void:
 	if state != State.PLAYING:
@@ -202,20 +225,23 @@ func _end(won: bool) -> void:
 		"Waves survived: %d / %d" % [n if won else maxi(n - 1, 0), waves.total()],
 		"Lives left: %d / %d" % [Game.lives, Game.lives_start],
 		"Enemies defeated: %d   ·   Leaked: %d" % [_stats["kills"], _stats["leaked"]],
-		"Gold earned: %d" % Game.gold_earned,
+		"Gold earned: %d   ·   Time: %d:%02d" % [Game.gold_earned, int(_run_time) / 60, int(_run_time) % 60],
 	]
-	var mvp := _mvp_tower()
-	if mvp:
-		lines.append("MVP: %s (%d damage)" % [mvp.display_name(), int(mvp.damage_dealt)])
-	hud.show_end(won, stars, "\n".join(lines))
+	hud.show_end(won, stars, "\n".join(lines), _damage_chart(5))
 	game_over.emit(won, {"wave": n, "kills": _stats["kills"], "leaked": _stats["leaked"], "stars": stars, "leaked_types": _stats["leaked_types"]})
 
-func _mvp_tower() -> TowerScript:
-	var best: TowerScript = null
+## Top towers by damage dealt, for the end screen.
+func _damage_chart(limit: int) -> Array:
+	var rows := []
 	for t in towers.values():
-		if t.damage_dealt > 0.0 and (best == null or t.damage_dealt > best.damage_dealt):
-			best = t
-	return best
+		if t.damage_dealt > 0.0:
+			rows.append({"type": t.type_id, "name": t.display_name(), "damage": t.damage_dealt})
+	rows.sort_custom(func(a, b): return a["damage"] > b["damage"])
+	return rows.slice(0, limit)
+
+func _on_lives_changed(v: int) -> void:
+	hud.set_lives(v)
+	hud.set_danger(state == State.PLAYING and v <= maxi(1, int(Game.lives_start * 0.25)))
 
 func set_speed(mult: float) -> void:
 	speed = mult
@@ -247,7 +273,7 @@ func _spawn_enemy(type_id: String, wave: int) -> EnemyScript:
 	if not _seen_enemies.has(type_id):
 		_seen_enemies[type_id] = true
 		if wave > 1 or type_id != "grunt":
-			hud.toast("New enemy: %s. %s" % [def["name"], def["desc"]], Palette.enemy_color(type_id).lightened(0.3))
+			hud.toast_enemy(type_id, "New enemy: %s. %s" % [def["name"], def["desc"]], Palette.enemy_color(type_id).lightened(0.4))
 	return e
 
 func _on_enemy_died(e: EnemyScript) -> void:
@@ -407,6 +433,11 @@ func _update_cursor() -> void:
 	_view.hide_ghost()
 	if _build_type == "" and on_map and towers.has(_hover):
 		_view.show_tile(ground)
+		if _selected == null:
+			var hovered: TowerScript = towers[_hover]
+			if hovered.get_range() > 0.0:
+				_view.show_range(hovered.global_position, hovered.get_range())
+			return
 	else:
 		_view.hide_tile()
 	if _selected == null:
@@ -438,10 +469,78 @@ func _on_gold_changed(v: int) -> void:
 		select_tower(_selected)
 
 func _process(_delta: float) -> void:
+	_update_inspector()
 	if _selected == null or not is_instance_valid(_selected):
 		return
 	var anchor: Vector3 = _selected.global_position + Vector3(0, 1.6, 0)
 	hud.card.follow(rig.cam.unproject_position(anchor), not rig.cam.is_position_behind(anchor))
+
+## Enemy under the cursor (screen-space pick, 48 px), shown in the inspector panel.
+func _pick_enemy(mouse: Vector2) -> EnemyScript:
+	var best: EnemyScript = null
+	var best_d := 48.0
+	for e in enemies:
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var p: Vector3 = e.aim_point()
+		if rig.cam.is_position_behind(p):
+			continue
+		var d := rig.cam.unproject_position(p).distance_to(mouse)
+		if d < best_d:
+			best_d = d
+			best = e
+	return best
+
+## Points the inspector at an enemy as if hovered (used by debug screenshots).
+func hover_enemy(e: EnemyScript) -> void:
+	_hover_enemy = e
+	_mouse = rig.cam.unproject_position(e.aim_point())
+
+func _update_inspector() -> void:
+	if state != State.PLAYING or _build_type != "":
+		_hover_enemy = null
+	elif _hover_enemy == null or not is_instance_valid(_hover_enemy) or _hover_enemy.dead:
+		_hover_enemy = _pick_enemy(_mouse)
+	if _hover_enemy == null or not is_instance_valid(_hover_enemy) or _hover_enemy.dead:
+		hud.inspector.show_enemy({}, _mouse)
+		return
+	var e := _hover_enemy
+	var traits := []
+	if e.armor > 0.0:
+		traits.append("Armor %d%%" % roundi(e.armor * 100))
+	if e.magic_resist > 0.0:
+		traits.append("Magic resist %d%%" % roundi(e.magic_resist * 100))
+	if e.flying:
+		traits.append("Flying")
+	if e.def.get("phasing", false):
+		traits.append("PHASED: immune to physical" if e.phased else "Phases out")
+	if e.def.get("burrowing", false):
+		traits.append("Underground" if e.untargetable else "Burrows")
+	if e.def.has("heal_radius"):
+		traits.append("Heals allies")
+	if e.def.has("split_type"):
+		traits.append("Splits on death")
+	var st: String = e.status.visual()
+	if st != "":
+		traits.append(st.capitalize())
+	hud.inspector.show_enemy({"name": e.def["name"], "color": Palette.enemy_color(e.type_id), "hp": e.hp,
+		"max_hp": e.max_hp, "bounty": e.bounty, "traits": traits, "icon": hud.portraits.enemy(e.type_id)},
+		_to_canvas(_mouse))
+
+func _to_canvas(p: Vector2) -> Vector2:
+	return hud.inspector.get_parent().get_global_transform_with_canvas().affine_inverse() * p
+
+func _notification(what: int) -> void:
+	# Auto-pause when the window loses focus mid-game.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == State.PLAYING and not get_tree().paused \
+			and not Debug.autoplay:
+		_set_paused(true)
+
+func _show_help() -> void:
+	if state != State.PLAYING:
+		return
+	get_tree().paused = true
+	hud.show_help(true)
 
 # ---------------------------------------------------------------- input
 
@@ -452,6 +551,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if state != State.PLAYING or get_tree().paused:
 		return
 	if event is InputEventMouseMotion:
+		_mouse = event.position
+		_hover_enemy = _pick_enemy(_mouse)
 		_update_hover(event.position)
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -522,3 +623,10 @@ func _handle_key(k: InputEventKey) -> void:
 			_cycle_target()
 		KEY_F:
 			set_speed(1.0 if speed >= 3.0 else speed + 1.0)
+		KEY_H, KEY_SLASH:
+			_show_help()
+		KEY_HOME:
+			rig.reset_view()
+		KEY_C:
+			if _selected:
+				rig.glide_to(_selected.global_position)

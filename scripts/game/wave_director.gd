@@ -17,6 +17,7 @@ var break_timer := -1.0   ## > 0 while counting down to an automatic next wave
 
 var _spawner := WaveSpawner.new()
 var _remaining := {}
+var _totals := {}
 var _preview_for := -1
 var _preview := ""
 
@@ -57,12 +58,26 @@ func update(delta: float) -> void:
 ## Extra units joined a wave mid-flight (e.g. a Splitter's offspring).
 func add_units(wave: int, count: int) -> void:
 	_remaining[wave] = int(_remaining.get(wave, 0)) + count
+	_totals[wave] = int(_totals.get(wave, 0)) + count
 
 ## Call once per enemy of `wave` that died or leaked.
 func unit_done(wave: int) -> void:
 	_remaining[wave] = int(_remaining.get(wave, 1)) - 1
 	if _remaining[wave] == 0:
 		wave_cleared.emit(wave)
+
+## {enemy_type: count} for the upcoming wave; empty after the last wave.
+func next_summary() -> Dictionary:
+	return {} if wave_index >= total() else WaveSpawner.summary(waves[wave_index])
+
+## Share of the latest wave's units already killed or leaked (0..1).
+func progress() -> float:
+	var t := int(_totals.get(wave_index, 0))
+	return 0.0 if t == 0 else 1.0 - float(_remaining.get(wave_index, 0)) / float(t)
+
+## True while the latest wave still has units spawning or alive.
+func wave_active() -> bool:
+	return wave_index > 0 and int(_remaining.get(wave_index, 0)) > 0
 
 ## "Next: 6 Grunt, 4 Runner" for the upcoming wave (cached per wave).
 func preview_text() -> String:
@@ -92,6 +107,7 @@ func _begin_next() -> void:
 	var groups: Array = waves[wave_index]
 	wave_index += 1
 	_remaining[wave_index] = WaveSpawner.total_count(groups)
+	_totals[wave_index] = _remaining[wave_index]
 	_spawner.start(groups)
 	spawning = true
 	wave_started.emit(wave_index)

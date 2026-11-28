@@ -2,6 +2,8 @@ extends Node3D
 ## Bolts and orbs home in on their target; shells fly a ballistic arc to a predicted point and explode.
 ## Damage is delivered through Combat with the tower's stats snapshot from the moment of firing.
 
+const Effects = preload("res://scripts/game/effects.gd")
+
 var combat
 var tower
 var stats: Dictionary = {}
@@ -23,6 +25,8 @@ func _ready() -> void:
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	if kind != "shell":
+		add_child(Effects.trail(Color(0.8, 0.55, 1.0) if kind == "orb" else Color(1.0, 0.95, 0.8)))
 
 func launch_homing(from: Vector3, target: Variant) -> void:
 	position = from

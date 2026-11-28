@@ -217,3 +217,16 @@ static func flame_stream(length: float) -> CPUParticles3D:
 	grad.set_color(1, Color(0.9, 0.2, 0.05))
 	p.color_ramp = grad
 	return p
+
+## Short fading trail for fast projectiles (attach as a child; emits in world space).
+static func trail(color: Color) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 14
+	p.lifetime = 0.18
+	p.mesh = _chunk(color, 0.09)
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = 0.0
+	p.initial_velocity_max = 0.2
+	p.scale_amount_curve = _shrink_curve()
+	p.emitting = true
+	return p

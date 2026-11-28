@@ -57,6 +57,8 @@ func best_stars(level_id: String, diff_id: String) -> int:
 	return int(_progress.get_value(level_id, diff_id, 0))
 
 func record_stars(level_id: String, diff_id: String, stars: int) -> void:
+	if Debug.autoplay:
+		return  # bot runs never touch the player's progress
 	if stars > best_stars(level_id, diff_id):
 		_progress.set_value(level_id, diff_id, stars)
 		_progress.save(SAVE_PATH)

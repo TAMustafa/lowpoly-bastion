@@ -15,6 +15,12 @@ const PATCH_RADIUS := 1.4
 const PATCH_TIME := 4.0
 const CLUSTER_RADIUS := 1.3
 const CLUSTER_DAMAGE := 0.4
+## Hits at least this big (or 25% of the target's max HP) show a floating damage number.
+const BIG_HIT := 30.0
+const DAMAGE_COLORS := {
+	"physical": Color(1.0, 0.95, 0.85), "explosive": Color(1.0, 0.65, 0.3), "fire": Color(1.0, 0.5, 0.2),
+	"magic": Color(0.85, 0.6, 1.0), "ice": Color(0.6, 0.9, 1.0),
+}
 
 var world: Node3D
 var enemies: Array = []
@@ -46,9 +52,13 @@ func hit(e: Variant, tower: Variant, amount: float, s: Dictionary, damage_type: 
 		e.status.apply_brittle(float(s["brittle"]), float(s.get("slow_time", 2.0)))
 	if float(s.get("burn", 0.0)) > 0.0:
 		e.status.apply_burn(float(s["burn"]), float(s.get("burn_time", 2.5)))
+	var max_hp: float = e.max_hp
 	var dealt: float = e.take_damage(amount, damage_type)
 	if is_instance_valid(tower):
 		tower.damage_dealt += dealt
+	if dealt >= maxf(BIG_HIT, max_hp * 0.25):
+		Effects.popup(world, e.aim_point() + Vector3(randf_range(-0.3, 0.3), 0.6, 0), "%d" % roundi(dealt),
+			DAMAGE_COLORS.get(damage_type, Color.WHITE), 56)
 	return dealt
 
 ## Damage multiplier from War Banners covering this tower.
@@ -86,6 +96,7 @@ func fire(tower: Variant, target: Variant) -> void:
 	else:
 		p.launch_homing(from, target)
 		Audio.play("orb" if p.kind == "orb" else "bolt")
+		Effects.burst(world, from, Color(1.0, 0.9, 0.6) if p.kind == "bolt" else Color(0.8, 0.55, 1.0), 4, 1.5, 0.08, 0.15, 60.0)
 
 func on_projectile_hit(target: Variant, tower: Variant, kind: String, amount: float, s: Dictionary, damage_type: String) -> void:
 	var pos: Vector3 = target.aim_point()

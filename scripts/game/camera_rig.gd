@@ -13,6 +13,13 @@ var min_distance := 12.0
 var max_distance := 62.0
 var pan_speed := 22.0
 var shake := 0.0
+## Slow automatic orbit (behind the main menu).
+var auto_orbit := false
+
+const HOME_YAW := -12.0
+const HOME_PITCH := -55.0
+const HOME_DISTANCE := 40.0
+var _glide_goal: Variant = null
 
 var _rotating := false
 var _panning := false
@@ -24,6 +31,17 @@ func _ready() -> void:
 	add_child(cam)
 	cam.make_current()
 	_apply(Vector3.ZERO)
+
+## Smoothly recenters on the default view.
+func reset_view() -> void:
+	_glide_goal = Vector3.ZERO
+	yaw = deg_to_rad(HOME_YAW)
+	pitch = deg_to_rad(HOME_PITCH)
+	target_distance = HOME_DISTANCE
+
+## Smoothly moves the focus to a world point (cancelled by manual panning).
+func glide_to(point: Vector3) -> void:
+	_glide_goal = Vector3(point.x, 0, point.z)
 
 func add_shake(amount: float) -> void:
 	shake = maxf(shake, amount)
@@ -57,6 +75,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			yaw -= mm.relative.x * 0.006
 			pitch = clampf(pitch - mm.relative.y * 0.004, deg_to_rad(-82.0), deg_to_rad(-28.0))
 		elif _panning:
+			_glide_goal = null
 			var k := distance * 0.0016
 			focus -= right() * mm.relative.x * k
 			focus += forward() * mm.relative.y * k
@@ -81,7 +100,14 @@ func _process(delta: float) -> void:
 	if Input.is_key_pressed(KEY_E):
 		yaw -= 1.8 * real
 	if move != Vector3.ZERO:
+		_glide_goal = null
 		focus += move.normalized() * pan_speed * real * (distance / 40.0)
+	if _glide_goal != null:
+		focus = focus.lerp(_glide_goal, minf(1.0, 6.0 * real))
+		if focus.distance_to(_glide_goal) < 0.05:
+			_glide_goal = null
+	if auto_orbit:
+		yaw += 0.06 * real
 	focus.x = clampf(focus.x, -bounds.x, bounds.x)
 	focus.z = clampf(focus.z, -bounds.y, bounds.y)
 	distance = lerpf(distance, target_distance, minf(1.0, 10.0 * real))

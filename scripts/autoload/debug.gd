@@ -9,6 +9,8 @@ extends Node
 ##   --focus-cannon         keep the camera on the first cannon
 ##   --fx-markers           draw a red pillar at every explosion point
 ##   --spec-flip            bot picks the other specialization than usual
+##   --inspect              keep the enemy inspector on the newest enemy (screenshots)
+##   --win-at=<frame>       end the run as a victory at that frame (end-screen screenshots)
 ##   --gold=<n>             extra starting gold for autoplay (exercise late-game specializations)
 
 const Defs = preload("res://scripts/data/defs.gd")
@@ -24,6 +26,8 @@ var focus_cannon := false
 var fx_markers := false
 var extra_gold := 0
 var spec_flip := false
+var inspect := false
+var win_at := -1
 
 var _frame := 0
 var _main
@@ -43,6 +47,7 @@ func _ready() -> void:
 			"--focus-cannon": focus_cannon = true
 			"--fx-markers": fx_markers = true
 			"--spec-flip": spec_flip = true
+			"--inspect": inspect = true
 			_:
 				if arg.begins_with("--shot="):
 					shot_path = arg.trim_prefix("--shot=")
@@ -50,11 +55,13 @@ func _ready() -> void:
 					shot_frames = int(arg.trim_prefix("--frames="))
 				elif arg.begins_with("--difficulty="):
 					difficulty = arg.trim_prefix("--difficulty=")
+				elif arg.begins_with("--win-at="):
+					win_at = int(arg.trim_prefix("--win-at="))
 				elif arg.begins_with("--gold="):
 					extra_gold = int(arg.trim_prefix("--gold="))
 				elif arg.begins_with("--speed="):
 					speed = float(arg.trim_prefix("--speed="))
-	set_process(shot_path != "" or focus_cannon or select_tower)
+	set_process(shot_path != "" or focus_cannon or select_tower or inspect or win_at > 0)
 	set_physics_process(autoplay)
 	if autoplay:
 		_start_autoplay.call_deferred()
@@ -101,6 +108,10 @@ func _process(_delta: float) -> void:
 				_main.rig.focus = t.global_position
 				_main.rig.target_distance = 16.0
 				break
+	if _frame == win_at and _main.is_playing():
+		_main.end_run(true)
+	if inspect and _main.is_playing() and not _main.enemies.is_empty():
+		_main.hover_enemy(_main.enemies[-1])
 	if select_tower and _frame == shot_frames - 20 and not _main.towers.is_empty():
 		var pick = null
 		for t in _main.towers.values():
