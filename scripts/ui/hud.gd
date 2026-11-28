@@ -8,7 +8,6 @@ const TowerCard = preload("res://scripts/ui/tower_card.gd")
 const Portraits = preload("res://scripts/ui/portraits.gd")
 const Notifier = preload("res://scripts/ui/notifier.gd")
 const EnemyInspector = preload("res://scripts/ui/enemy_inspector.gd")
-const Campaign = preload("res://scripts/data/campaign.gd")
 const BuildCard = preload("res://scripts/ui/build_card.gd")
 const MainMenu = preload("res://scripts/ui/main_menu.gd")
 
@@ -58,7 +57,7 @@ var _next_panel: Control
 var _sandbox_panel: Control
 var _sandbox_wave := 5
 var _sandbox_wave_lbl: Label
-var _end_title_override := ""
+var _sandbox_grid: GridContainer
 var _end_next: Button
 var _boss_panel: PanelContainer
 var _ability_buttons := {}
@@ -325,44 +324,39 @@ func _layer() -> Control:
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return c
 
-## Layout-only container that never swallows clicks meant for the 3D world.
-func _passive(c: Control) -> Control:
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return c
-
 func _build_frame() -> void:
-	var frame: MarginContainer = _passive(MarginContainer.new())
+	var frame: MarginContainer = UiStyle.passive(MarginContainer.new())
 	for side in ["left", "right", "top", "bottom"]:
 		frame.add_theme_constant_override("margin_" + side, EDGE)
 	_hud.add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var col: VBoxContainer = _passive(VBoxContainer.new())
+	var col: VBoxContainer = UiStyle.passive(VBoxContainer.new())
 	frame.add_child(col)
 	# Top bar: stats left, controls right.
-	var top: HBoxContainer = _passive(HBoxContainer.new())
+	var top: HBoxContainer = UiStyle.passive(HBoxContainer.new())
 	col.add_child(top)
 	top.add_child(_build_stats())
-	var top_gap: Control = _passive(Control.new())
+	var top_gap: Control = UiStyle.passive(Control.new())
 	top_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(top_gap)
 	var controls := _build_controls()
 	controls.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	top.add_child(controls)
 	# Boss health bar, centered under the top bar (hidden unless a boss is alive).
-	var boss_row: HBoxContainer = _passive(HBoxContainer.new())
+	var boss_row: HBoxContainer = UiStyle.passive(HBoxContainer.new())
 	boss_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_child(boss_row)
 	boss_row.add_child(_build_boss_bar())
 	# Spacer pushes the bottom bar down.
-	var mid: Control = _passive(Control.new())
+	var mid: Control = UiStyle.passive(Control.new())
 	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(mid)
 	# Bottom bar: build cards centered, next-wave panel on the right. Equal side columns keep
 	# the build bar centered on screen.
-	var bottom: HBoxContainer = _passive(HBoxContainer.new())
+	var bottom: HBoxContainer = UiStyle.passive(HBoxContainer.new())
 	bottom.add_theme_constant_override("separation", 16)
 	col.add_child(bottom)
-	var left: HBoxContainer = _passive(HBoxContainer.new())
+	var left: HBoxContainer = UiStyle.passive(HBoxContainer.new())
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom.add_child(left)
 	var powers := _build_abilities()
@@ -371,7 +365,7 @@ func _build_frame() -> void:
 	var build := _build_build_bar()
 	build.size_flags_vertical = Control.SIZE_SHRINK_END
 	bottom.add_child(build)
-	var right: HBoxContainer = _passive(HBoxContainer.new())
+	var right: HBoxContainer = UiStyle.passive(HBoxContainer.new())
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.alignment = BoxContainer.ALIGNMENT_END
 	bottom.add_child(right)
@@ -607,6 +601,7 @@ func _build_sandbox() -> Control:
 	p.add_child(v)
 	v.add_child(UiStyle.caption("Sandbox  ·  click to spawn, Shift-click for 10"))
 	var grid := GridContainer.new()
+	_sandbox_grid = grid
 	grid.columns = 7
 	grid.add_theme_constant_override("h_separation", 4)
 	grid.add_theme_constant_override("v_separation", 4)
@@ -809,7 +804,7 @@ void fragment() {
 func _apply_portraits() -> void:
 	for id in _tower_buttons:
 		_tower_buttons[id].set_portrait(portraits.tower(id))
-	for b in _sandbox_panel.get_children()[0].get_children()[1].get_children():
+	for b in _sandbox_grid.get_children():
 		var tex := portraits.enemy(String(b.get_meta("enemy")))
 		if tex:
 			b.icon = tex
@@ -817,7 +812,3 @@ func _apply_portraits() -> void:
 	# Chips built before the portraits existed fell back to text; rebuild them.
 	set_next_wave(_next_state[0], _next_state[1], _next_state[2])
 
-func _stars_text(n: int) -> String:
-	return "★".repeat(n) + "☆".repeat(3 - n)
-
-# ---------------------------------------------------------------- theme

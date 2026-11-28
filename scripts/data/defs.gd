@@ -194,7 +194,6 @@ const CHALLENGES := {
 }
 
 const SANDBOX_GOLD := 99999
-const SELL_RATIO := 0.7
 const WAVE_HP_GROWTH := 0.16
 const HIGH_GROUND_RANGE_BONUS := 1.15
 const BREAK_TIME := 12.0

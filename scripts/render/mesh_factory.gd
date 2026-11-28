@@ -88,6 +88,44 @@ static func clear_cache() -> void:
 static func builder() -> Builder:
 	return Builder.new(material())
 
+# ---------------------------------------------------------------- materials
+
+## Flat (unshaded) material for overlays, rings and markers: translucent when color.a < 1 (or
+## `translucent`, for materials whose alpha gets animated), optionally glowing.
+static func flat_material(color: Color, glow: float = 0.0, translucent: bool = false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = color
+	if translucent or color.a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if glow > 0.0:
+		m.emission_enabled = true
+		m.emission = Color(color, 1.0)
+		m.emission_energy_multiplier = glow
+	return m
+
+## Lit material that glows (orbs, meteors).
+static func glow_material(albedo: Color, emission: Color, energy: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = albedo
+	m.emission_enabled = true
+	m.emission = emission
+	m.emission_energy_multiplier = energy
+	return m
+
+## A built-in primitive carrying its own material (no ArrayMesh conversion needed).
+static func dressed(mesh: PrimitiveMesh, mat: Material) -> PrimitiveMesh:
+	mesh.material = mat
+	return mesh
+
+static func torus(inner: float, outer: float, rings: int, ring_segments: int) -> TorusMesh:
+	var t := TorusMesh.new()
+	t.inner_radius = inner
+	t.outer_radius = outer
+	t.rings = rings
+	t.ring_segments = ring_segments
+	return t
+
 # ---------------------------------------------------------------- primitives
 
 static func cyl(r_top: float, r_bot: float, h: float, seg: int = 6) -> CylinderMesh:
@@ -115,7 +153,7 @@ static func ball(r: float, seg: int = 6, rings: int = 4) -> SphereMesh:
 static func xf(pos: Vector3, rot: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE) -> Transform3D:
 	return Transform3D(Basis.from_euler(rot) * Basis.from_scale(scl), pos)
 
-static func _cached(key: String, fn: Callable) -> ArrayMesh:
+static func _cached(key: String, fn: Callable) -> Mesh:
 	if not _cache.has(key):
 		_cache[key] = fn.call()
 	return _cache[key]
@@ -601,21 +639,8 @@ static func elite_crown() -> ArrayMesh:
 		return out)
 
 ## Glowing red ring under Elite enemies.
-static func elite_ring() -> ArrayMesh:
-	return _cached("elite_ring", func():
-		var t := TorusMesh.new()
-		t.inner_radius = 0.55
-		t.outer_radius = 0.68
-		t.rings = 12
-		t.ring_segments = 3
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_color = Color(1.0, 0.3, 0.2, 0.7)
-		var out := ArrayMesh.new()
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, t.surface_get_arrays(0))
-		out.surface_set_material(0, m)
-		return out)
+static func elite_ring() -> Mesh:
+	return _cached("elite_ring", func(): return dressed(torus(0.55, 0.68, 12, 3), flat_material(Color(1.0, 0.3, 0.2, 0.7))))
 
 static func _eyes(b: Builder, y: float, z: float, spread: float, size: float) -> void:
 	for sx in [-1.0, 1.0]:
@@ -634,19 +659,10 @@ static func dirt_mound() -> ArrayMesh:
 
 # ---------------------------------------------------------------- misc
 
-static func projectile(kind: String) -> ArrayMesh:
+static func projectile(kind: String) -> Mesh:
 	return _cached("pr_" + kind, func():
 		if kind == "orb":
-			var m := ball(0.22, 8, 4)
-			var mat := StandardMaterial3D.new()
-			mat.albedo_color = Color(0.8, 0.55, 1.0)
-			mat.emission_enabled = true
-			mat.emission = Color(0.7, 0.35, 1.0)
-			mat.emission_energy_multiplier = 2.5
-			var out := ArrayMesh.new()
-			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, m.surface_get_arrays(0))
-			out.surface_set_material(0, mat)
-			return out
+			return dressed(ball(0.22, 8, 4), glow_material(Color(0.8, 0.55, 1.0), Color(0.7, 0.35, 1.0), 2.5))
 		var b := builder()
 		if kind == "bolt":
 			b.add(box(0.07, 0.07, 0.6), xf(Vector3.ZERO), P.WOOD_DARK, 0.0, 0.0)
@@ -655,18 +671,8 @@ static func projectile(kind: String) -> ArrayMesh:
 			b.add(ball(0.22, 6, 4), xf(Vector3.ZERO), P.BLACK.lightened(0.15), 0.0, 0.05)
 		return b.commit())
 
-static func meteor() -> ArrayMesh:
-	return _cached("meteor", func():
-		var m := ball(0.7, 7, 4)
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.45, 0.25, 0.15)
-		mat.emission_enabled = true
-		mat.emission = Color(1.0, 0.45, 0.1)
-		mat.emission_energy_multiplier = 2.0
-		var out := ArrayMesh.new()
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, m.surface_get_arrays(0))
-		out.surface_set_material(0, mat)
-		return out)
+static func meteor() -> Mesh:
+	return _cached("meteor", func(): return dressed(ball(0.7, 7, 4), glow_material(Color(0.45, 0.25, 0.15), Color(1.0, 0.45, 0.1), 2.0)))
 
 static func barricade() -> ArrayMesh:
 	return _cached("barricade", func():
@@ -680,42 +686,19 @@ static func barricade() -> ArrayMesh:
 		return b.commit())
 
 ## Unit-length glowing beam along +Y (scaled/oriented by the tower each frame).
-static func beam_mesh(damage_type: String) -> ArrayMesh:
+static func beam_mesh(damage_type: String) -> Mesh:
 	return _cached("beam_" + damage_type, func():
-		var m := cyl(0.07, 0.07, 1.0, 6)
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		var c := Color(1.0, 0.55, 0.15) if damage_type == "fire" else Color(1.0, 0.45, 0.95)
-		mat.albedo_color = Color(c, 0.85)
-		mat.emission_enabled = true
-		mat.emission = c
-		mat.emission_energy_multiplier = 3.0
-		var out := ArrayMesh.new()
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, m.surface_get_arrays(0))
-		out.surface_set_material(0, mat)
-		return out)
+		return dressed(cyl(0.07, 0.07, 1.0, 6), flat_material(Color(c, 0.85), 3.0)))
 
-static func range_disc(tint: Color = Color.WHITE) -> ArrayMesh:
+## Translucent disc with a crisp rim (two surfaces, so one ArrayMesh).
+static func range_disc(tint: Color = Color.WHITE) -> Mesh:
 	return _cached("disc_" + tint.to_html(), func():
-		var m := cyl(1.0, 1.0, 0.03, 48)
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color = Color(tint, 0.16)
-		mat.no_depth_test = false
 		var out := ArrayMesh.new()
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, m.surface_get_arrays(0))
-		out.surface_set_material(0, mat)
-		var ring := TorusMesh.new()
-		ring.inner_radius = 0.96
-		ring.outer_radius = 1.0
-		ring.rings = 48
-		ring.ring_segments = 4
-		var rmat := mat.duplicate()
-		rmat.albedo_color = Color(tint, 0.75)
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ring.surface_get_arrays(0))
-		out.surface_set_material(1, rmat)
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, cyl(1.0, 1.0, 0.03, 48).surface_get_arrays(0))
+		out.surface_set_material(0, flat_material(Color(tint, 0.16)))
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, torus(0.96, 1.0, 48, 4).surface_get_arrays(0))
+		out.surface_set_material(1, flat_material(Color(tint, 0.75)))
 		return out)
 
 static func upgrade_marker() -> ArrayMesh:
@@ -733,29 +716,13 @@ static func upgrade_marker() -> ArrayMesh:
 		out.surface_set_material(0, m)
 		return out)
 
-static func selection_ring() -> ArrayMesh:
-	return _cached("sel_ring", func():
-		var t := TorusMesh.new()
-		t.inner_radius = 1.05
-		t.outer_radius = 1.22
-		t.rings = 6
-		t.ring_segments = 3
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.albedo_color = Color(1.0, 0.8, 0.25)
-		var out := ArrayMesh.new()
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, t.surface_get_arrays(0))
-		out.surface_set_material(0, m)
-		return out)
+static func selection_ring() -> Mesh:
+	return _cached("sel_ring", func(): return dressed(torus(1.05, 1.22, 6, 3), flat_material(Color(1.0, 0.8, 0.25))))
 
 static func ghost_material(ok: bool) -> StandardMaterial3D:
 	var key := "ghost_ok" if ok else "ghost_bad"
 	if not _cache.has(key):
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_color = Color(0.4, 1.0, 0.5, 0.45) if ok else Color(1.0, 0.3, 0.3, 0.45)
-		_cache[key] = m
+		_cache[key] = flat_material(Color(0.4, 1.0, 0.5, 0.45) if ok else Color(1.0, 0.3, 0.3, 0.45))
 	return _cache[key]
 
 ## Square outline marking a free build tile (instanced; per-instance color via MultiMesh).
@@ -779,9 +746,7 @@ static func tile_frame() -> ArrayMesh:
 			st.set_color(Color(1, 1, 1, 0.22))
 			st.add_vertex(v)
 		var mesh := st.commit()
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var mat := flat_material(Color.WHITE, 0.0, true)
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		mat.vertex_color_use_as_albedo = true
 		mesh.surface_set_material(0, mat)
@@ -797,22 +762,10 @@ static func route_chevron() -> ArrayMesh:
 			st.set_normal(Vector3.UP)
 			st.add_vertex(pts[idx])
 		var mesh := st.commit()
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var mat := flat_material(Color(1.0, 0.5, 0.15, 0.85))
 		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		mat.albedo_color = Color(1.0, 0.92, 0.7, 0.75)
 		mesh.surface_set_material(0, mat)
 		return mesh)
 
-static func tile_highlight() -> ArrayMesh:
-	return _cached("tile_hl", func():
-		var m := box(LevelMap.TILE - 0.1, 0.04, LevelMap.TILE - 0.1)
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color = Color(1, 1, 1, 0.25)
-		var out := ArrayMesh.new()
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, m.surface_get_arrays(0))
-		out.surface_set_material(0, mat)
-		return out)
+static func tile_highlight() -> Mesh:
+	return _cached("tile_hl", func(): return dressed(box(LevelMap.TILE - 0.1, 0.04, LevelMap.TILE - 0.1), flat_material(Color(1, 1, 1, 0.25))))

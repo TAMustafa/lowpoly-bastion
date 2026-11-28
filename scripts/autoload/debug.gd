@@ -98,6 +98,7 @@ func _ready() -> void:
 				elif arg.begins_with("--speed="):
 					speed = float(arg.trim_prefix("--speed="))
 	set_process(shot_path != "" or focus_cannon or select_tower or inspect or win_at > 0)
+	Game.persist = not (autoplay or menu_map != "" or menu_mode != "")
 	if menu_mode != "" or menu_map != "":
 		_open_menu.call_deferred()
 	set_physics_process(autoplay)
@@ -127,6 +128,7 @@ func _start_autoplay() -> void:
 	_main.game_over.connect(_on_game_over)
 	var idx: int = int(level) if level.is_valid_int() else _main.Campaign.index_of(level)
 	Game.challenges = challenges
+	Game.mode = mode
 	_main.start_level(maxi(idx, 0), difficulty)
 	_main.abilities.unlock_all = use_abilities
 	if start_wave > 1:
@@ -134,7 +136,8 @@ func _start_autoplay() -> void:
 	_main.set_speed(speed)
 	Game.earn(extra_gold)
 	if sim:
-		_main.waves.wave_started.connect(func(n): print("  wave %d  lives=%d gold=%d towers=%s" % [n, Game.lives, Game.gold, _tower_summary()]))
+		_main.waves.wave_started.connect(func(n): print("  wave %d  lives=%d gold=%d%s towers=%s" % [n, Game.lives, Game.gold,
+			"  route=%d" % _main.map.path_cells.size() if _main.map.maze else "", _tower_summary()]))
 	var map = _main.map
 	for y in map.height:
 		for x in map.width:

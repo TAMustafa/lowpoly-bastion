@@ -223,10 +223,10 @@ func _map_card(m: Dictionary) -> Control:
 	b.disabled = not unlocked
 	var accent: Color = BIOME_ACCENTS[m["biome"]]
 	var current: bool = m["id"] == _level_id
-	b.add_theme_stylebox_override("normal", _card_box(Color(0.12, 0.15, 0.2, 0.95), Color(accent, 0.55) if current else Color(1, 1, 1, 0.07)))
-	b.add_theme_stylebox_override("hover", _card_box(Color(0.16, 0.2, 0.27, 0.98), Color(accent, 0.85)))
-	b.add_theme_stylebox_override("pressed", _card_box(Color(0.18, 0.22, 0.3, 0.98), accent))
-	b.add_theme_stylebox_override("disabled", _card_box(Color(0.08, 0.1, 0.13, 0.85), Color(1, 1, 1, 0.04)))
+	b.add_theme_stylebox_override("normal", UiStyle.card_box(Color(0.12, 0.15, 0.2, 0.95), Color(accent, 0.55) if current else Color(1, 1, 1, 0.07)))
+	b.add_theme_stylebox_override("hover", UiStyle.card_box(Color(0.16, 0.2, 0.27, 0.98), Color(accent, 0.85)))
+	b.add_theme_stylebox_override("pressed", UiStyle.card_box(Color(0.18, 0.22, 0.3, 0.98), accent))
+	b.add_theme_stylebox_override("disabled", UiStyle.card_box(Color(0.08, 0.1, 0.13, 0.85), Color(1, 1, 1, 0.04)))
 	b.pressed.connect(func():
 		Audio.play("click")
 		_choose_map(m))
@@ -257,7 +257,7 @@ func _map_card(m: Dictionary) -> Control:
 	name_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(name_l)
 	if not unlocked:
-		v.add_child(_passive(UiStyle.label("Locked · win the previous map", 14, UiStyle.MUTED)))
+		v.add_child(UiStyle.passive(UiStyle.label("Locked · win the previous map", 14, UiStyle.MUTED)))
 		return b
 	var result := ""
 	var result_color := UiStyle.ACCENT
@@ -273,9 +273,9 @@ func _map_card(m: Dictionary) -> Control:
 			result_color = UiStyle.GOOD
 		_:
 			var stars := int(m["best"])
-			result = "★".repeat(stars) + "☆".repeat(3 - stars)
+			result = UiStyle.stars_text(stars)
 			result_color = UiStyle.ACCENT if stars > 0 else Color(0.4, 0.43, 0.5)
-	var r := _passive(UiStyle.label(result, 17 if _mode in ["campaign", "maze"] else 15, result_color, true))
+	var r := UiStyle.passive(UiStyle.label(result, 17 if _mode in ["campaign", "maze"] else 15, result_color, true))
 	v.add_child(r)
 	var meta := []
 	if _mode == "endless":
@@ -287,18 +287,8 @@ func _map_card(m: Dictionary) -> Control:
 	var medals: Array = m["medals"]
 	if not medals.is_empty() and _mode in ["campaign", "maze"]:
 		meta.append("◆ %d/%d challenges" % [medals.size(), Defs.CHALLENGE_ORDER.size()])
-	v.add_child(_passive(UiStyle.label("  ·  ".join(meta), 14, UiStyle.MUTED)))
+	v.add_child(UiStyle.passive(UiStyle.label("  ·  ".join(meta), 14, UiStyle.MUTED)))
 	return b
-
-func _passive(c: Control) -> Control:
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return c
-
-func _card_box(bg: Color, border: Color) -> StyleBoxFlat:
-	var s := UiStyle.sb(bg, 14, 0)
-	s.border_color = border
-	s.set_border_width_all(2 if border.a > 0.5 else 1)
-	return s
 
 ## Top-down minimap of a layout, drawn as little tiles in the biome's colors (cached).
 func thumbnail(m: Dictionary) -> Texture2D:
@@ -426,10 +416,10 @@ func _difficulty_card(id: String, rank: int) -> Control:
 	b.toggle_mode = true
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(355, 104)
-	b.add_theme_stylebox_override("normal", _card_box(Color(0.12, 0.15, 0.2, 0.95), Color(1, 1, 1, 0.07)))
-	b.add_theme_stylebox_override("hover", _card_box(Color(0.16, 0.2, 0.27, 0.98), Color(col, 0.7)))
-	b.add_theme_stylebox_override("pressed", _card_box(Color(col.darkened(0.72), 0.98), col))
-	b.add_theme_stylebox_override("hover_pressed", _card_box(Color(col.darkened(0.68), 0.98), col))
+	b.add_theme_stylebox_override("normal", UiStyle.card_box(Color(0.12, 0.15, 0.2, 0.95), Color(1, 1, 1, 0.07)))
+	b.add_theme_stylebox_override("hover", UiStyle.card_box(Color(0.16, 0.2, 0.27, 0.98), Color(col, 0.7)))
+	b.add_theme_stylebox_override("pressed", UiStyle.card_box(Color(col.darkened(0.72), 0.98), col))
+	b.add_theme_stylebox_override("hover_pressed", UiStyle.card_box(Color(col.darkened(0.68), 0.98), col))
 	b.pressed.connect(func():
 		Audio.play("click")
 		_difficulty = id
@@ -446,7 +436,7 @@ func _difficulty_card(id: String, rank: int) -> Control:
 	var top := HBoxContainer.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(top)
-	var name_l := _passive(UiStyle.label(d["name"], 20, col, true))
+	var name_l := UiStyle.passive(UiStyle.label(d["name"], 20, col, true))
 	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name_l)
 	# Danger pips: one filled pip per step up in difficulty.
@@ -461,11 +451,11 @@ func _difficulty_card(id: String, rank: int) -> Control:
 		p.custom_minimum_size = Vector2(16, 6)
 		UiStyle.apply(p, UiStyle.sb(col if i <= rank else Color(1, 1, 1, 0.1), 3, 0))
 		pips.add_child(p)
-	v.add_child(_passive(UiStyle.label("Enemy HP ×%.2f  ·  Gold ×%.2f  ·  %d %s" % [d["hp"], d["gold"], d["lives"],
+	v.add_child(UiStyle.passive(UiStyle.label("Enemy HP ×%.2f  ·  Gold ×%.2f  ·  %d %s" % [d["hp"], d["gold"], d["lives"],
 		"life" if int(d["lives"]) == 1 else "lives"], 14, UiStyle.TEXT)))
-	var desc := _passive(UiStyle.label(String(d["desc"]).replace("\n", " "), 14, UiStyle.MUTED))
+	var desc := UiStyle.passive(UiStyle.label(String(d["desc"]).replace("\n", " "), 14, UiStyle.MUTED))
 	v.add_child(desc)
-	var best := _passive(UiStyle.label("", 14, UiStyle.ACCENT, true))
+	var best := UiStyle.passive(UiStyle.label("", 14, UiStyle.ACCENT, true))
 	v.add_child(best)
 	_diff_cards[id] = b
 	_diff_best[id] = best
@@ -500,7 +490,7 @@ func _choose_map(m: Dictionary) -> void:
 			_diff_best[id].text = "Best: wave %d" % w if w > 0 else ""
 		else:
 			var st := int(m["per_difficulty"].get(id, 0))
-			_diff_best[id].text = "★".repeat(st) + "☆".repeat(3 - st) if st > 0 else "Not cleared"
+			_diff_best[id].text = UiStyle.stars_text(st) if st > 0 else "Not cleared"
 	_refresh_difficulty()
 	_show_setup(true)
 

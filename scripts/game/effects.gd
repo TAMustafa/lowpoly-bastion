@@ -1,6 +1,8 @@
 extends RefCounted
 ## Fire-and-forget juice: particle bursts, floating text, shockwave rings.
 
+const MeshFactory = preload("res://scripts/render/mesh_factory.gd")
+
 static var _meshes := {}
 static var _shrink: Curve
 
@@ -91,17 +93,8 @@ static func popup(parent: Node, pos: Vector3, text: String, color: Color, size: 
 
 static func shockwave(parent: Node, pos: Vector3, radius: float, color: Color) -> void:
 	var mi := MeshInstance3D.new()
-	var t := TorusMesh.new()
-	t.inner_radius = 0.85
-	t.outer_radius = 1.0
-	t.rings = 24
-	t.ring_segments = 4
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = color
-	t.material = m
-	mi.mesh = t
+	var m := MeshFactory.flat_material(color, 0.0, true)
+	mi.mesh = MeshFactory.dressed(MeshFactory.torus(0.85, 1.0, 24, 4), m)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 	mi.global_position = pos + Vector3(0, 0.15, 0)
@@ -122,13 +115,7 @@ static func lightning(parent: Node, points: Array[Vector3], color: Color) -> voi
 	if points.size() < 2:
 		return
 	var im := ImmediateMesh.new()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = color
-	mat.emission_enabled = true
-	mat.emission = color
-	mat.emission_energy_multiplier = 3.0
+	var mat := MeshFactory.flat_material(color, 3.0, true)
 	im.surface_begin(Mesh.PRIMITIVE_LINES, mat)
 	for i in points.size() - 1:
 		var a: Vector3 = points[i]
@@ -164,17 +151,8 @@ static func fire_patch(parent: Node, pos: Vector3, radius: float, life: float) -
 	parent.add_child(root)
 	root.global_position = pos + Vector3(0, 0.05, 0)
 	var disc := MeshInstance3D.new()
-	var m := CylinderMesh.new()
-	m.top_radius = radius
-	m.bottom_radius = radius
-	m.height = 0.04
-	m.radial_segments = 10
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(1.0, 0.4, 0.1, 0.45)
-	m.material = mat
-	disc.mesh = m
+	var mat := MeshFactory.flat_material(Color(1.0, 0.4, 0.1, 0.45))
+	disc.mesh = MeshFactory.dressed(MeshFactory.cyl(radius, radius, 0.04, 10), mat)
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(disc)
 	var flames := flame_stream(0.0)

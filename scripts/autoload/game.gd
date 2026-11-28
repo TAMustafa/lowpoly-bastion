@@ -13,6 +13,8 @@ var difficulty_id := "normal"
 var mode := "campaign"
 ## Active challenge modifier ids (see Defs.CHALLENGES).
 var challenges: Array = []
+## False for bot runs and debug screenshots: nothing is written to the player's save.
+var persist := true
 var gold := 0
 var lives := 0
 var lives_start := 0
@@ -26,7 +28,14 @@ func difficulty() -> Dictionary:
 	return Defs.DIFFICULTIES[difficulty_id]
 
 func has_challenge(id: String) -> bool:
-	return challenges.has(id) and mode != "sandbox"
+	return active_challenges().has(id)
+
+## Challenges that apply to this run (none in Sandbox).
+func active_challenges() -> Array:
+	return [] if is_sandbox() else challenges
+
+func challenge_names() -> String:
+	return ", ".join(active_challenges().map(func(id): return Defs.CHALLENGES[id]["name"]))
 
 func is_sandbox() -> bool:
 	return mode == "sandbox"
@@ -90,7 +99,7 @@ func last_level() -> String:
 	return String(_progress.get_value("meta", "last_level", Campaign.level(0)["id"]))
 
 func set_last_level(level_id: String) -> void:
-	if Debug.autoplay or Debug.menu_map != "":
+	if not persist:
 		return
 	_progress.set_value("meta", "last_level", level_id)
 	_progress.save(SAVE_PATH)
@@ -101,10 +110,11 @@ func best_endless(level_id: String, diff_id: String) -> int:
 
 ## Returns true when this is a new record.
 func record_endless(level_id: String, diff_id: String, wave: int) -> bool:
-	if Debug.autoplay or wave <= best_endless(level_id, diff_id):
+	if wave <= best_endless(level_id, diff_id):
 		return false
-	_progress.set_value("endless_" + level_id, diff_id, wave)
-	_progress.save(SAVE_PATH)
+	if persist:
+		_progress.set_value("endless_" + level_id, diff_id, wave)
+		_progress.save(SAVE_PATH)
 	return true
 
 ## Challenge medals earned on a map (ids of challenges it was won with).
@@ -112,7 +122,7 @@ func medals(level_id: String) -> Array:
 	return _progress.get_value("medals", level_id, [])
 
 func record_medals(level_id: String, ids: Array) -> void:
-	if Debug.autoplay or ids.is_empty():
+	if not persist or ids.is_empty():
 		return
 	var have := medals(level_id).duplicate()
 	for id in ids:
@@ -125,7 +135,7 @@ func best_stars(level_id: String, diff_id: String) -> int:
 	return int(_progress.get_value(level_id, diff_id, 0))
 
 func record_stars(level_id: String, diff_id: String, stars: int) -> void:
-	if Debug.autoplay:
+	if not persist:
 		return  # bot runs never touch the player's progress
 	if stars > best_stars(level_id, diff_id):
 		_progress.set_value(level_id, diff_id, stars)

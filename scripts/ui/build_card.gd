@@ -26,11 +26,11 @@ func setup(id: String, hotkey: int) -> void:
 	focus_mode = Control.FOCUS_NONE
 	custom_minimum_size = SIZE
 	pivot_offset = SIZE * 0.5
-	add_theme_stylebox_override("normal", _box(Color(0.13, 0.16, 0.22, 0.95), Color(1, 1, 1, 0.07), 1))
-	add_theme_stylebox_override("hover", _box(Color(0.17, 0.21, 0.29, 0.98), Color(accent, 0.7), 1))
-	add_theme_stylebox_override("pressed", _box(Color(0.2, 0.18, 0.1, 0.98), UiStyle.ACCENT, 2))
-	add_theme_stylebox_override("hover_pressed", _box(Color(0.24, 0.21, 0.12, 0.98), UiStyle.ACCENT, 2))
-	add_theme_stylebox_override("disabled", _box(Color(0.1, 0.12, 0.16, 0.9), Color(1, 1, 1, 0.04), 1))
+	add_theme_stylebox_override("normal", UiStyle.card_box(Color(0.13, 0.16, 0.22, 0.95), Color(1, 1, 1, 0.07), 1))
+	add_theme_stylebox_override("hover", UiStyle.card_box(Color(0.17, 0.21, 0.29, 0.98), Color(accent, 0.7), 1))
+	add_theme_stylebox_override("pressed", UiStyle.card_box(Color(0.2, 0.18, 0.1, 0.98), UiStyle.ACCENT, 2))
+	add_theme_stylebox_override("hover_pressed", UiStyle.card_box(Color(0.24, 0.21, 0.12, 0.98), UiStyle.ACCENT, 2))
+	add_theme_stylebox_override("disabled", UiStyle.card_box(Color(0.1, 0.12, 0.16, 0.9), Color(1, 1, 1, 0.04), 1))
 	pressed.connect(func(): Audio.play("click"))
 	mouse_entered.connect(func(): _lift(true))
 	mouse_exited.connect(func(): _lift(false))
@@ -125,9 +125,3 @@ func _lift(on: bool) -> void:
 		return
 	var tw := create_tween()
 	tw.tween_property(self, "scale", Vector2.ONE * (1.05 if on else 1.0), 0.1).set_trans(Tween.TRANS_QUAD)
-
-func _box(bg: Color, border: Color, width: int) -> StyleBoxFlat:
-	var s := UiStyle.sb(bg, 14, 0)
-	s.border_color = border
-	s.set_border_width_all(width)
-	return s

@@ -50,10 +50,7 @@ func set_health(current: int, maximum: int) -> void:
 ## Shake + red flash + debris when an enemy breaks through.
 func hit(parent: Node3D) -> void:
 	if _hit_overlay == null:
-		_hit_overlay = StandardMaterial3D.new()
-		_hit_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_hit_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_hit_overlay.albedo_color = Color(1.0, 0.15, 0.1, 0.55)
+		_hit_overlay = MeshFactory.flat_material(Color(1.0, 0.15, 0.1, 0.55))
 	_body.material_overlay = _hit_overlay
 	if _shake and _shake.is_valid():
 		_shake.kill()

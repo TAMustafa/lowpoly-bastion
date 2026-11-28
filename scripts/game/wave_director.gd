@@ -20,8 +20,6 @@ var generator := Callable()
 var _spawner := WaveSpawner.new()
 var _remaining := {}
 var _totals := {}
-var _preview_for := -1
-var _preview := ""
 
 func _init(level_waves: Array, wave_generator: Callable = Callable()) -> void:
 	waves = level_waves.duplicate()
@@ -93,19 +91,6 @@ func progress() -> float:
 ## True while the latest wave still has units spawning or alive.
 func wave_active() -> bool:
 	return wave_index > 0 and int(_remaining.get(wave_index, 0)) > 0
-
-## "Next: 6 Grunt, 4 Runner" for the upcoming wave (cached per wave).
-func preview_text() -> String:
-	if wave_index >= waves.size():
-		return ""
-	if _preview_for != wave_index:
-		_preview_for = wave_index
-		var parts := []
-		var summary := WaveSpawner.summary(waves[wave_index])
-		for id in summary:
-			parts.append("%d %s" % [summary[id], Defs.ENEMIES[id]["name"]])
-		_preview = "Next: " + ", ".join(parts)
-	return _preview
 
 ## Button label + enabled state for the next-wave control.
 func status() -> Array:

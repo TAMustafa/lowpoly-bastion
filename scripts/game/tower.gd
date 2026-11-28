@@ -168,12 +168,8 @@ func _process(delta: float) -> void:
 ## Knocked out (frozen by the Frost Wyrm, or bombed by a Sapper): no attacks for `duration` seconds.
 func stun(duration: float, sabotaged: bool = false) -> void:
 	if _stun_overlay == null:
-		_stun_overlay = StandardMaterial3D.new()
-		_stun_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_stun_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_stun_overlay.albedo_color = Color(0.7, 0.9, 1.0, 0.6)
-		_sabotage_overlay = _stun_overlay.duplicate()
-		_sabotage_overlay.albedo_color = Color(0.15, 0.1, 0.08, 0.6)
+		_stun_overlay = MeshFactory.flat_material(Color(0.7, 0.9, 1.0, 0.6))
+		_sabotage_overlay = MeshFactory.flat_material(Color(0.15, 0.1, 0.08, 0.6))
 	_stun_t = maxf(_stun_t, duration)
 	var ov := _sabotage_overlay if sabotaged else _stun_overlay
 	_base.material_overlay = ov

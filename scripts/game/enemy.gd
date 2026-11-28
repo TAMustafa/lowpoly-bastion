@@ -293,15 +293,11 @@ func _update_visual() -> void:
 
 static func _overlay(kind: String) -> StandardMaterial3D:
 	if not _overlays.has(kind):
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_color = {
+		_overlays[kind] = MeshFactory.flat_material({
 			"frozen": Color(0.7, 0.92, 1.0, 0.6), "slowed": Color(0.45, 0.8, 1.0, 0.35),
 			"burning": Color(1.0, 0.45, 0.1, 0.4), "brittle": Color(0.75, 0.5, 1.0, 0.4),
 			"phased": Color(0.9, 0.95, 1.0, 0.55), "shielded": Color(1.0, 0.82, 0.35, 0.45),
-		}[kind]
-		_overlays[kind] = m
+		}[kind])
 	return _overlays[kind]
 
 func aim_point() -> Vector3:

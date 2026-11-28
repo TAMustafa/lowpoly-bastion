@@ -39,7 +39,7 @@ var waves: WaveDirector
 var combat: Combat
 var abilities: Abilities
 var enemies: Array = []
-var towers := {}
+var towers: Dictionary[Vector2i, TowerScript] = {}
 var speed := 1.0
 
 var _world: Node3D
@@ -52,7 +52,7 @@ var _hover := Vector2i(-1, -1)
 var _right_press := Vector2.ZERO
 var _stats := {"kills": 0, "leaked": 0, "leaked_types": {}}
 var _wave_ui_key := ""
-var _seen_enemies := {}
+var _seen_enemies: Dictionary[String, bool] = {}
 var _hover_enemy: EnemyScript = null
 var _mouse := Vector2.ZERO
 var _run_time := 0.0
@@ -186,7 +186,7 @@ func _clear_run() -> void:
 	_aiming = ""
 	_sandbox_queue.clear()
 	if map.maze and not map.blocked.is_empty():
-		map.blocked.clear()
+		map.clear_blocked()
 		map.reroute()
 		waypoints = map.waypoints()
 	_update_route_view()
@@ -225,8 +225,6 @@ func start_mode(mode: String, level_id: String, difficulty_id: String, challenge
 	start_game(difficulty_id)
 
 func start_level(index: int, difficulty_id: String) -> void:
-	if Debug.autoplay:
-		Game.mode = Debug.mode
 	if Game.mode == "maze":
 		load_map(Campaign.maze(index)["id"])
 	else:
@@ -270,11 +268,8 @@ func start_game(difficulty_id: String) -> void:
 		"sandbox": tip = "Sandbox: spawn enemies from the panel at the bottom right"
 		"maze": tip = "No road here: your towers are the walls. Build a long maze, then press Space"
 		"endless": tip = "Endless: survive as long as you can. Boss every 10 waves"
-	if not Game.challenges.is_empty() and not Game.is_sandbox():
-		var names := []
-		for id in Game.challenges:
-			names.append(Defs.CHALLENGES[id]["name"])
-		tip += "\nChallenges: " + ", ".join(names)
+	if Game.active_challenges().size() > 0:
+		tip += "\nChallenges: " + Game.challenge_names()
 	hud.banner(level["name"], tip, Palette.GOLD)
 
 ## Tower types the Limited Arsenal challenge forbids.
@@ -370,11 +365,8 @@ func _end(won: bool) -> void:
 			Game.record_medals(level["id"], Game.challenges)
 		lines.append("Waves survived: %d / %d" % [survived, waves.total()])
 		lines.append("Lives left: %d / %d" % [Game.lives, Game.lives_start])
-	if not Game.challenges.is_empty() and not Game.is_sandbox():
-		var names := []
-		for id in Game.challenges:
-			names.append(Defs.CHALLENGES[id]["name"])
-		lines.append(("Medals earned: " if won else "Challenges: ") + ", ".join(names))
+	if Game.active_challenges().size() > 0:
+		lines.append(("Medals earned: " if won else "Challenges: ") + Game.challenge_names())
 	lines.append("Enemies defeated: %d   ·   Leaked: %d" % [_stats["kills"], _stats["leaked"]])
 	lines.append("Gold earned: %d   ·   Time: %d:%02d" % [Game.gold_earned, int(_run_time) / 60, int(_run_time) % 60])
 	var has_next := Game.mode == "campaign" and level_index >= 0 and level_index + 1 < Campaign.count() and Game.is_unlocked(level_index + 1)
@@ -469,14 +461,17 @@ func _on_boss_summon(boss: EnemyScript, type_id: String, count: int) -> void:
 func _on_boss_stun(boss: EnemyScript, radius: float, duration: float) -> void:
 	var hit := 0
 	for t in towers.values():
-		var d := Vector2(t.global_position.x - boss.global_position.x, t.global_position.z - boss.global_position.z).length()
-		if d <= radius:
+		if _ground_distance(t, boss) <= radius:
 			t.stun(duration)
 			hit += 1
 	Effects.frost_pulse(_world, boss.global_position, radius, true)
 	Audio.play("frost", 0.7)
 	if hit > 0:
 		hud.toast("%d tower%s frozen by the %s!" % [hit, "" if hit == 1 else "s", boss.def["name"]], Color(0.7, 0.9, 1.0))
+
+## Distance between two nodes on the ground plane (ignores height: flyers, high ground).
+static func _ground_distance(a: Node3D, b: Node3D) -> float:
+	return Vector2(a.global_position.x - b.global_position.x, a.global_position.z - b.global_position.z).length()
 
 ## A Sapper lobs a bomb at the strongest tower in reach and knocks it out.
 func _on_sabotage(e: EnemyScript, radius: float, duration: float) -> void:
@@ -486,8 +481,7 @@ func _on_sabotage(e: EnemyScript, radius: float, duration: float) -> void:
 	for t in towers.values():
 		if t.is_stunned() or t.attack() == "income":
 			continue
-		var d := Vector2(t.global_position.x - e.global_position.x, t.global_position.z - e.global_position.z).length()
-		if d <= radius and (best == null or t.invested > best.invested):
+		if _ground_distance(t, e) <= radius and (best == null or t.invested > best.invested):
 			best = t
 	if best == null:
 		return
@@ -567,7 +561,7 @@ func try_build(type_id: String, cell: Vector2i) -> bool:
 	_world.add_child(t)
 	towers[cell] = t
 	if map.maze:
-		map.blocked[cell] = true
+		map.set_blocked(cell, true)
 		_reroute()
 	Audio.play("build")
 	Effects.burst(_world, t.position + Vector3(0, 0.2, 0), Palette.DIRT, 10, 3.0, 0.18, 0.5)
@@ -633,7 +627,7 @@ func _sell_selected() -> void:
 	Audio.play("sell")
 	towers.erase(t.cell)
 	if map.maze:
-		map.blocked.erase(t.cell)
+		map.set_blocked(t.cell, false)
 		_reroute()
 	_refresh_build_grid()
 	Effects.burst(_world, t.global_position + Vector3(0, 0.8, 0), Palette.STONE, 14, 4.0, 0.2, 0.6)
@@ -913,7 +907,7 @@ func _to_canvas(p: Vector2) -> Vector2:
 func _notification(what: int) -> void:
 	# Auto-pause when the window loses focus mid-game.
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and state == State.PLAYING and not get_tree().paused \
-			and not Debug.autoplay:
+			and Game.persist:
 		_set_paused(true)
 
 func _show_help() -> void:

@@ -13,13 +13,15 @@ var path_cells: Array[Vector2i] = []
 var start := Vector2i(-1, -1)
 var end := Vector2i(-1, -1)
 var maze := false
-## Maze mode: cells currently blocked by towers, and the route as a set for quick lookups.
-var blocked := {}
-var _route := {}
+## Maze mode: cells walled off by towers (use set_blocked), the route as a set, and Godot's
+## grid pathfinder holding the walkable terrain.
+var blocked: Dictionary[Vector2i, bool] = {}
+var _route: Dictionary[Vector2i, bool] = {}
+var _astar: AStarGrid2D
 
 func load_layout(rows: Array, maze_mode: bool = false) -> bool:
 	maze = maze_mode
-	blocked = {}
+	blocked.clear()
 	height = rows.size()
 	width = String(rows[0]).length()
 	cells = PackedStringArray()
@@ -41,6 +43,7 @@ func load_layout(rows: Array, maze_mode: bool = false) -> bool:
 		if start.x < 0 or end.x < 0:
 			push_error("Layout needs exactly one S and one E")
 			return false
+		_build_astar()
 		return reroute()
 	return _trace_path()
 
@@ -57,41 +60,48 @@ func is_path(c: Vector2i) -> bool:
 		return _route.has(c)
 	return char_at(c) in ["P", "S", "E"]
 
-## Maze mode: ground enemies can walk here (open tile, not walled off by a tower).
-func is_walkable(c: Vector2i, extra_block: Vector2i = Vector2i(-99, -99)) -> bool:
-	var ch := char_at(c)
-	return ch in [".", "H", "S", "E", "P"] and not blocked.has(c) and c != extra_block
+## Maze mode: terrain grid for AStarGrid2D. Open ground and the gates are walkable; trees,
+## rocks and water are solid. 4-way moves only, Manhattan heuristic (shortest tile route).
+func _build_astar() -> void:
+	_astar = AStarGrid2D.new()
+	_astar.region = Rect2i(0, 0, width, height)
+	_astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	_astar.default_compute_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
+	_astar.default_estimate_heuristic = AStarGrid2D.HEURISTIC_MANHATTAN
+	_astar.update()
+	for y in height:
+		for x in width:
+			var c := Vector2i(x, y)
+			_astar.set_point_solid(c, not char_at(c) in [".", "H", "S", "E"])
 
-## Shortest route (4-way BFS) from `from` to the castle, avoiding blocked cells. The starting cell
-## itself may be blocked (an enemy standing where a tower was just built still finds a way out).
-## Empty when the castle can't be reached.
+## Maze mode: wall a cell off (tower built) or open it again (tower sold).
+func set_blocked(c: Vector2i, on: bool) -> void:
+	if on:
+		blocked[c] = true
+	else:
+		blocked.erase(c)
+	_astar.set_point_solid(c, on or not char_at(c) in [".", "H", "S", "E"])
+
+func clear_blocked() -> void:
+	for c in blocked.keys():
+		set_blocked(c, false)
+
+## Shortest route from `from` to the castle avoiding walls, optionally treating `extra_block`
+## as walled too (placement test). The starting cell itself may be walled (an enemy standing
+## where a tower was just built still finds a way out). Empty when the castle can't be reached.
 func solve(from: Vector2i, extra_block: Vector2i = Vector2i(-99, -99)) -> Array[Vector2i]:
-	var out: Array[Vector2i] = []
-	var came := {from: from}
-	var queue: Array[Vector2i] = [from]
-	var head := 0
-	while head < queue.size():
-		var cur := queue[head]
-		head += 1
-		if cur == end:
-			var c := cur
-			while c != from:
-				out.push_front(c)
-				c = came[c]
-			out.push_front(from)
-			return out
-		# Prefer continuing straight, which makes tidier routes on open ground.
-		var dirs := DIRS.duplicate()
-		if came[cur] != cur:
-			var keep: Vector2i = cur - came[cur]
-			dirs.erase(keep)
-			dirs.push_front(keep)
-		for d in dirs:
-			var n: Vector2i = cur + d
-			if not came.has(n) and in_bounds(n) and is_walkable(n, extra_block):
-				came[n] = cur
-				queue.append(n)
-	return out
+	if not in_bounds(from):
+		return []
+	var test_extra := in_bounds(extra_block) and not _astar.is_point_solid(extra_block)
+	var from_solid := _astar.is_point_solid(from)
+	if test_extra:
+		_astar.set_point_solid(extra_block, true)
+	_astar.set_point_solid(from, false)
+	var path := _astar.get_id_path(from, end)
+	_astar.set_point_solid(from, from_solid)
+	if test_extra:
+		_astar.set_point_solid(extra_block, false)
+	return path
 
 ## Would walling off `c` still leave the castle reachable from the spawn?
 func can_block(c: Vector2i) -> bool:

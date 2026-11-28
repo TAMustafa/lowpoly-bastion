@@ -68,6 +68,23 @@ static func pill(color: Color = Color(1, 1, 1, 0.06)) -> StyleBoxFlat:
 static func apply(c: Control, style: StyleBox) -> void:
 	c.add_theme_stylebox_override("panel", style)
 
+## Card face for big clickable tiles (build cards, map and difficulty cards). Border width
+## defaults to 2 for a strong (opaque-ish) border, 1 for a hairline.
+static func card_box(bg: Color, border: Color, width: int = -1) -> StyleBoxFlat:
+	var s := sb(bg, 14, 0)
+	s.border_color = border
+	s.set_border_width_all(width if width >= 0 else (2 if border.a > 0.5 else 1))
+	return s
+
+## Layout-only control that never swallows clicks (lets them reach the button or 3D world).
+static func passive(c: Control) -> Control:
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
+
+## "★★☆" for 0–3 stars.
+static func stars_text(n: int) -> String:
+	return "★".repeat(n) + "☆".repeat(3 - n)
+
 # ---------------------------------------------------------------- controls
 
 static func button(text: String, min_size: Vector2) -> Button:
