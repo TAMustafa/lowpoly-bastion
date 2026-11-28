@@ -1,0 +1,93 @@
+extends RefCounted
+## Wave flow for one level: start/auto-start waves, break timer between waves, per-wave
+## bookkeeping for clear bonuses, and the next-wave status shown in the HUD. Pure logic (unit-tested);
+## the main scene turns its signals into enemies, sounds and gold.
+
+const Defs = preload("res://scripts/data/defs.gd")
+const WaveSpawner = preload("res://scripts/game/wave_spawner.gd")
+
+signal wave_started(number: int)
+signal wave_cleared(number: int)
+signal spawn_requested(type_id: String, wave: int)
+
+var waves: Array = []
+var wave_index := 0       ## number of waves started so far
+var spawning := false
+var break_timer := -1.0   ## > 0 while counting down to an automatic next wave
+
+var _spawner := WaveSpawner.new()
+var _remaining := {}
+var _preview_for := -1
+var _preview := ""
+
+func _init(level_waves: Array) -> void:
+	waves = level_waves
+
+func total() -> int:
+	return waves.size()
+
+func can_call_next() -> bool:
+	return not spawning and wave_index < total()
+
+func all_waves_spawned() -> bool:
+	return wave_index >= total() and not spawning
+
+## Starts the next wave now. Returns the seconds that were left on the break timer
+## (the caller turns that into an early-call bonus); 0 when nothing was skipped.
+func call_next() -> float:
+	if not can_call_next():
+		return 0.0
+	var skipped := maxf(break_timer, 0.0)
+	_begin_next()
+	return skipped
+
+func update(delta: float) -> void:
+	if spawning:
+		for type_id in _spawner.update(delta):
+			spawn_requested.emit(type_id, wave_index)
+		if _spawner.finished:
+			spawning = false
+			if wave_index < total():
+				break_timer = Defs.BREAK_TIME
+	elif break_timer > 0.0:
+		break_timer -= delta
+		if break_timer <= 0.0:
+			_begin_next()
+
+## Call once per enemy of `wave` that died or leaked.
+func unit_done(wave: int) -> void:
+	_remaining[wave] = int(_remaining.get(wave, 1)) - 1
+	if _remaining[wave] == 0:
+		wave_cleared.emit(wave)
+
+## "Next: 6 Grunt, 4 Runner" for the upcoming wave (cached per wave).
+func preview_text() -> String:
+	if wave_index >= total():
+		return ""
+	if _preview_for != wave_index:
+		_preview_for = wave_index
+		var parts := []
+		var summary := WaveSpawner.summary(waves[wave_index])
+		for id in summary:
+			parts.append("%d %s" % [summary[id], Defs.ENEMIES[id]["name"]])
+		_preview = "Next: " + ", ".join(parts)
+	return _preview
+
+## Button label + enabled state for the next-wave control.
+func status() -> Array:
+	if wave_index == 0:
+		return ["Start Wave 1  [Space]", true]
+	if spawning:
+		return ["Wave %d incoming…" % wave_index, false]
+	if wave_index >= total():
+		return ["Final wave!", false]
+	return ["Next wave in %ds  ·  +%dg early" % [ceili(break_timer), Defs.early_call_bonus(break_timer)], true]
+
+func _begin_next() -> void:
+	break_timer = -1.0
+	var groups: Array = waves[wave_index]
+	wave_index += 1
+	_remaining[wave_index] = WaveSpawner.total_count(groups)
+	_spawner.start(groups)
+	spawning = true
+	wave_started.emit(wave_index)
