@@ -8,12 +8,11 @@ var _name: Label
 var _hp: Label
 var _bar: ProgressBar
 var _traits: Label
+var _accent := Color.BLACK
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := UiStyle.sb(Color(0.06, 0.08, 0.11, 0.93), 12)
-	sb.set_content_margin_all(12)
-	add_theme_stylebox_override("panel", sb)
+	UiStyle.apply(self, UiStyle.accent_panel(UiStyle.MUTED, 12))
 	custom_minimum_size = Vector2(260, 0)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
@@ -27,20 +26,9 @@ func _ready() -> void:
 	v.add_theme_constant_override("separation", 3)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(v)
-	_name = Label.new()
-	_name.add_theme_font_size_override("font_size", 20)
+	_name = UiStyle.label("", 20, UiStyle.TEXT, true)
 	v.add_child(_name)
-	_bar = ProgressBar.new()
-	_bar.show_percentage = false
-	_bar.custom_minimum_size = Vector2(0, 10)
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0.15, 0.15, 0.18)
-	bg.set_corner_radius_all(4)
-	var fg := StyleBoxFlat.new()
-	fg.bg_color = Color(0.4, 0.85, 0.4)
-	fg.set_corner_radius_all(4)
-	_bar.add_theme_stylebox_override("background", bg)
-	_bar.add_theme_stylebox_override("fill", fg)
+	_bar = UiStyle.progress_bar(UiStyle.GOOD, 8)
 	v.add_child(_bar)
 	_hp = Label.new()
 	_hp.add_theme_font_size_override("font_size", 15)
@@ -63,6 +51,9 @@ func show_enemy(info: Dictionary, at: Vector2) -> void:
 	_icon.visible = _icon.texture != null
 	_name.text = info["name"]
 	_name.add_theme_color_override("font_color", Color(info["color"]).lightened(0.35))
+	if Color(info["color"]) != _accent:
+		_accent = Color(info["color"])
+		UiStyle.apply(self, UiStyle.accent_panel(_accent.lightened(0.2), 12))
 	_bar.max_value = float(info["max_hp"])
 	_bar.value = float(info["hp"])
 	_hp.text = "HP %d / %d   ·   %dg bounty" % [ceili(info["hp"]), ceili(info["max_hp"]), info["bounty"]]

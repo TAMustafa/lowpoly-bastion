@@ -24,6 +24,7 @@ func _ready() -> void:
 	_banner.offset_left = -600
 	_banner.offset_right = 600
 	_banner_title = _outlined(64, 14)
+	_banner_title.add_theme_font_override("font", UiStyle.bold())
 	_banner_sub = _outlined(26, 8)
 	_banner.add_child(_banner_title)
 	_banner.add_child(_banner_sub)
@@ -33,7 +34,7 @@ func _ready() -> void:
 	_stack.add_theme_constant_override("separation", 6)
 	add_child(_stack)
 	_stack.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_stack.offset_top = 96
+	_stack.offset_top = 104
 	_stack.offset_left = -520
 	_stack.offset_right = 520
 
@@ -63,10 +64,11 @@ func toast(text: String, color: Color = Color.WHITE, icon: Texture2D = null) -> 
 		old.queue_free()
 	var row := PanelContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := UiStyle.sb(Color(0.05, 0.07, 0.1, 0.78), 12)
-	sb.set_content_margin_all(8)
-	sb.content_margin_left = 14
-	sb.content_margin_right = 18
+	var sb := UiStyle.panel(false, 8)
+	sb.set_corner_radius_all(999)
+	sb.content_margin_left = 16
+	sb.content_margin_right = 20
+	sb.shadow_size = 8
 	row.add_theme_stylebox_override("panel", sb)
 	row.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var h := HBoxContainer.new()

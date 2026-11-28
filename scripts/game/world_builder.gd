@@ -1,5 +1,6 @@
 extends RefCounted
-## Builds the static scene: lighting/sky environment, terrain, sea, spawn gate and castle.
+## Builds the static scene: lighting/sky environment, terrain, sea and spawn gate.
+## (The castle is a live object — see castle.gd.)
 
 const LevelMap = preload("res://scripts/map/level_map.gd")
 const MeshFactory = preload("res://scripts/render/mesh_factory.gd")
@@ -9,11 +10,10 @@ static func build(parent: Node3D, map: LevelMap) -> void:
 	_add_mesh(parent, MeshFactory.terrain(map), Vector3.ZERO, 0.0, true)
 	_add_mesh(parent, MeshFactory.ocean(), Vector3.ZERO, 0.0, false)
 	_add_mesh(parent, MeshFactory.spawn_gate(), map.cell_to_world(map.start),
-		_facing(map.path_cells[1] - map.path_cells[0]), true)
-	_add_mesh(parent, MeshFactory.castle(), map.cell_to_world(map.end),
-		_facing(map.path_cells[-1] - map.path_cells[-2]), true)
+		facing(map.path_cells[1] - map.path_cells[0]), true)
 
-static func _facing(dir: Vector2i) -> float:
+## Y rotation that makes a model built along +X face along `dir` (grid direction).
+static func facing(dir: Vector2i) -> float:
 	return atan2(float(dir.x), float(dir.y)) - PI * 0.5
 
 static func _add_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, rot_y: float, shadows: bool) -> void:

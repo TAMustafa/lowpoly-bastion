@@ -19,6 +19,7 @@ const WaveDirector = preload("res://scripts/game/wave_director.gd")
 const WaveSpawnerScript = preload("res://scripts/game/wave_spawner.gd")
 const WorldBuilder = preload("res://scripts/game/world_builder.gd")
 const PlacementView = preload("res://scripts/game/placement_view.gd")
+const CastleScript = preload("res://scripts/game/castle.gd")
 const Hud = preload("res://scripts/ui/hud.gd")
 
 signal game_over(won: bool, summary: Dictionary)
@@ -38,6 +39,7 @@ var speed := 1.0
 
 var _world: Node3D
 var _view: PlacementView
+var _castle: CastleScript
 var _build_type := ""
 var _selected: TowerScript = null
 var _hover := Vector2i(-1, -1)
@@ -58,6 +60,10 @@ func _ready() -> void:
 		return
 	waypoints = map.waypoints()
 	WorldBuilder.build(self, map)
+	_castle = CastleScript.new()
+	_castle.position = map.cell_to_world(map.end)
+	_castle.rotation.y = WorldBuilder.facing(map.path_cells[-1] - map.path_cells[-2])
+	add_child(_castle)
 	rig = CameraRig.new()
 	add_child(rig)
 	rig.bounds = map.half_extents()
@@ -82,6 +88,7 @@ func _exit_tree() -> void:
 	MeshFactory.clear_cache()
 	Effects.clear_cache()
 	EnemyScript.clear_cache()
+	CastleScript.clear_cache()
 
 func _connect_hud() -> void:
 	hud.build_selected.connect(_toggle_build)
@@ -196,6 +203,7 @@ func _physics_process(delta: float) -> void:
 
 func _update_wave_ui() -> void:
 	hud.set_wave_progress(waves.progress(), waves.wave_active())
+	hud.set_break_progress(waves.break_timer / Defs.BREAK_TIME, waves.break_timer > 0.0)
 	var st := waves.status()
 	var key := "%s|%s|%d" % [st[0], st[1], waves.wave_index]
 	if key != _wave_ui_key:
@@ -241,6 +249,7 @@ func _damage_chart(limit: int) -> Array:
 
 func _on_lives_changed(v: int) -> void:
 	hud.set_lives(v)
+	_castle.set_health(v, Game.lives_start)
 	hud.set_danger(state == State.PLAYING and v <= maxi(1, int(Game.lives_start * 0.25)))
 
 func set_speed(mult: float) -> void:
@@ -300,7 +309,7 @@ func _on_enemy_leaked(e: EnemyScript) -> void:
 	Audio.play("leak")
 	rig.add_shake(0.5)
 	hud.flash_lives()
-	Effects.burst(_world, map.cell_to_world(map.end) + Vector3(0, 1.2, 0), Color(1, 0.3, 0.25), 10, 4.0)
+	_castle.hit(_world)
 	waves.unit_done(e.wave)
 	if Game.lives <= 0:
 		_end(false)

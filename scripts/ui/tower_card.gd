@@ -176,12 +176,7 @@ func _label(text: String, size: int, color: Color = Color.WHITE) -> Label:
 	return l
 
 func _gold_button(b: Button) -> void:
-	b.add_theme_stylebox_override("normal", UiStyle.sb(Color(0.85, 0.58, 0.12), 12))
-	b.add_theme_stylebox_override("hover", UiStyle.sb(Color(0.96, 0.7, 0.2), 12))
-	b.add_theme_stylebox_override("pressed", UiStyle.sb(Color(0.72, 0.47, 0.08), 12))
-	b.add_theme_stylebox_override("disabled", UiStyle.sb(Color(0.2, 0.22, 0.27), 12))
-	b.add_theme_color_override("font_color", Color(0.12, 0.08, 0.02))
-	b.add_theme_color_override("font_hover_color", Color(0.12, 0.08, 0.02))
+	UiStyle.primary(b)
 
 func _build() -> void:
 	_connector = Connector.new()
@@ -189,13 +184,7 @@ func _build() -> void:
 	add_child(_connector)
 	_connector.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_card = PanelContainer.new()
-	var sb := UiStyle.sb(Color(0.07, 0.09, 0.13, 0.95), 16)
-	sb.border_color = Color(UiStyle.ACCENT, 0.8)
-	sb.set_border_width_all(2)
-	sb.set_content_margin_all(18)
-	sb.shadow_size = 12
-	sb.shadow_color = Color(0, 0, 0, 0.35)
-	_card.add_theme_stylebox_override("panel", sb)
+	UiStyle.apply(_card, UiStyle.accent_panel(UiStyle.ACCENT, 18))
 	_card.custom_minimum_size = Vector2(400, 0)
 	add_child(_card)
 	var v := VBoxContainer.new()
@@ -205,6 +194,7 @@ func _build() -> void:
 	var head := HBoxContainer.new()
 	v.add_child(head)
 	_title = _label("", 26, UiStyle.ACCENT)
+	_title.add_theme_font_override("font", UiStyle.bold())
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_title)
 	var pips := HBoxContainer.new()
@@ -248,7 +238,7 @@ func _build() -> void:
 	_spec_box = VBoxContainer.new()
 	_spec_box.add_theme_constant_override("separation", 6)
 	v.add_child(_spec_box)
-	_spec_box.add_child(_label("Choose a specialization", 15, UiStyle.MUTED))
+	_spec_box.add_child(UiStyle.caption("Choose a specialization"))
 	for i in 2:
 		var b := UiStyle.button("", Vector2(0, 64))
 		b.add_theme_font_size_override("font_size", 16)
@@ -260,7 +250,7 @@ func _build() -> void:
 		_spec_box.add_child(b)
 		_spec_btns.append(b)
 	# Targeting: segmented control
-	_target_cap = _label("Targeting  [T]", 14, UiStyle.MUTED)
+	_target_cap = UiStyle.caption("Targeting  ·  T")
 	v.add_child(_target_cap)
 	_target_row = HBoxContainer.new()
 	_target_row.add_theme_constant_override("separation", 4)
@@ -283,9 +273,7 @@ func _build() -> void:
 	foot.add_child(_dealt)
 	_btn_sell = UiStyle.button("Sell", Vector2(150, 40))
 	_btn_sell.add_theme_font_size_override("font_size", 16)
-	_btn_sell.add_theme_stylebox_override("normal", UiStyle.sb(Color(0.5, 0.17, 0.15), 10))
-	_btn_sell.add_theme_stylebox_override("hover", UiStyle.sb(Color(0.65, 0.22, 0.19), 10))
-	_btn_sell.add_theme_stylebox_override("pressed", UiStyle.sb(Color(0.4, 0.13, 0.12), 10))
+	UiStyle.danger(_btn_sell)
 	_btn_sell.pressed.connect(func(): sell_pressed.emit())
 	foot.add_child(_btn_sell)
 	_card.visible = false

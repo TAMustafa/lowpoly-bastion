@@ -31,6 +31,7 @@ var _next_btn: Button
 var _next_caption: Label
 var _chips: HBoxContainer
 var _wave_bar: ProgressBar
+var _break_bar: ProgressBar
 ## The floating tower card (connect to its signals for upgrade/sell/targeting).
 var card: TowerCard
 var portraits: Portraits
@@ -65,10 +66,7 @@ func _ready() -> void:
 	portraits = Portraits.new()
 	add_child(portraits)
 	portraits.rendered.connect(_apply_portraits)
-	_build_top_left()
-	_build_top_right()
-	_build_build_bar()
-	_build_next_wave()
+	_build_frame()
 	card = TowerCard.new()
 	_hud.add_child(card)
 	card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -249,25 +247,30 @@ func set_next_wave(text: String, enabled: bool, summary: Dictionary) -> void:
 
 func _chip(id: String, count: int) -> Control:
 	var d: Dictionary = Defs.ENEMIES[id]
+	var pill := PanelContainer.new()
+	UiStyle.apply(pill, UiStyle.pill())
+	pill.tooltip_text = "%s\n%s" % [d["name"], d["desc"]]
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 2)
-	h.tooltip_text = "%s\n%s" % [d["name"], d["desc"]]
-	h.mouse_filter = Control.MOUSE_FILTER_PASS
+	h.add_theme_constant_override("separation", 4)
+	pill.add_child(h)
 	var tex := portraits.enemy(id)
 	if tex:
 		var icon := TextureRect.new()
 		icon.texture = tex
-		icon.custom_minimum_size = Vector2(40, 40)
+		icon.custom_minimum_size = Vector2(34, 34)
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		h.add_child(icon)
-	var l := Label.new()
-	l.text = "%d" % count if tex else "%d %s" % [count, d["name"]]
-	l.add_theme_font_size_override("font_size", 18)
+	var l := UiStyle.label("×%d" % count if tex else "%d %s" % [count, d["name"]], 17, UiStyle.TEXT, true)
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(l)
-	return h
+	return pill
+
+## Remaining break time before the next wave auto-starts (0..1); hidden while a wave is spawning.
+func set_break_progress(fraction: float, active: bool) -> void:
+	_break_bar.visible = active
+	_break_bar.value = fraction
 
 func toast(text: String, color: Color = Color.WHITE) -> void:
 	notifier.toast(text, color)
@@ -282,6 +285,10 @@ func flash_lives() -> void:
 	tw.tween_callback(func(): _lbl_lives.remove_theme_color_override("font_color"))
 
 # ---------------------------------------------------------------- layout
+# Everything in-game sits inside one padded frame: a top bar and a bottom bar built from
+# containers, so panels keep their margins whatever their content or the window size.
+
+const EDGE := 20
 
 func _layer() -> Control:
 	var c := Control.new()
@@ -290,108 +297,148 @@ func _layer() -> Control:
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return c
 
-func _place(c: Control, preset: Control.LayoutPreset, parent: Control = null) -> void:
-	(parent if parent else _hud).add_child(c)
-	c.set_anchors_and_offsets_preset(preset, Control.PRESET_MODE_MINSIZE, 18)
+## Layout-only container that never swallows clicks meant for the 3D world.
+func _passive(c: Control) -> Control:
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
 
-func _build_top_left() -> void:
+func _build_frame() -> void:
+	var frame: MarginContainer = _passive(MarginContainer.new())
+	for side in ["left", "right", "top", "bottom"]:
+		frame.add_theme_constant_override("margin_" + side, EDGE)
+	_hud.add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var col: VBoxContainer = _passive(VBoxContainer.new())
+	frame.add_child(col)
+	# Top bar: stats left, controls right.
+	var top: HBoxContainer = _passive(HBoxContainer.new())
+	col.add_child(top)
+	top.add_child(_build_stats())
+	var top_gap: Control = _passive(Control.new())
+	top_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(top_gap)
+	var controls := _build_controls()
+	controls.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	top.add_child(controls)
+	# Spacer pushes the bottom bar down.
+	var mid: Control = _passive(Control.new())
+	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(mid)
+	# Bottom bar: build cards centered, next-wave panel on the right. Equal side columns keep
+	# the build bar centered on screen.
+	var bottom: HBoxContainer = _passive(HBoxContainer.new())
+	bottom.add_theme_constant_override("separation", 16)
+	col.add_child(bottom)
+	var left: Control = _passive(Control.new())
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom.add_child(left)
+	var build := _build_build_bar()
+	build.size_flags_vertical = Control.SIZE_SHRINK_END
+	bottom.add_child(build)
+	var right: HBoxContainer = _passive(HBoxContainer.new())
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.alignment = BoxContainer.ALIGNMENT_END
+	bottom.add_child(right)
+	var next := _build_next_wave()
+	next.size_flags_vertical = Control.SIZE_SHRINK_END
+	right.add_child(next)
+
+func _build_stats() -> Control:
 	var p := PanelContainer.new()
+	p.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	UiStyle.apply(p, UiStyle.panel(false, 10))
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 26)
+	h.add_theme_constant_override("separation", 10)
 	p.add_child(h)
-	_lbl_lives = _stat(h, Color(0.94, 0.33, 0.31), "Lives")
+	_lbl_lives = _stat(h, Color(0.96, 0.36, 0.34), "Lives")
 	_lbl_gold = _stat(h, UiStyle.ACCENT, "Gold")
-	var wave_box := VBoxContainer.new()
-	wave_box.add_theme_constant_override("separation", 2)
-	wave_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(wave_box)
-	_lbl_wave = Label.new()
-	_lbl_wave.add_theme_font_size_override("font_size", 24)
-	wave_box.add_child(_lbl_wave)
-	_wave_bar = ProgressBar.new()
-	_wave_bar.show_percentage = false
+	var wave := PanelContainer.new()
+	UiStyle.apply(wave, UiStyle.pill())
+	wave.tooltip_text = "Current wave and its progress"
+	h.add_child(wave)
+	var wv := VBoxContainer.new()
+	wv.add_theme_constant_override("separation", 3)
+	wave.add_child(wv)
+	_lbl_wave = UiStyle.label("", 20, UiStyle.TEXT, true)
+	wv.add_child(_lbl_wave)
+	_wave_bar = UiStyle.progress_bar(Color(0.56, 0.79, 0.98), 4)
 	_wave_bar.max_value = 1.0
-	_wave_bar.custom_minimum_size = Vector2(150, 6)
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0.2, 0.22, 0.28)
-	bg.set_corner_radius_all(3)
-	var fg := StyleBoxFlat.new()
-	fg.bg_color = Color(0.56, 0.79, 0.98)
-	fg.set_corner_radius_all(3)
-	_wave_bar.add_theme_stylebox_override("background", bg)
-	_wave_bar.add_theme_stylebox_override("fill", fg)
-	_wave_bar.tooltip_text = "Current wave progress"
+	_wave_bar.custom_minimum_size = Vector2(130, 4)
 	_wave_bar.visible = false
-	wave_box.add_child(_wave_bar)
-	_place(p, Control.PRESET_TOP_LEFT)
+	wv.add_child(_wave_bar)
+	return p
 
-func _stat(parent: Control, color: Color, tip: String) -> Label:
+## Colored-dot pill: "● 20  Lives".
+func _stat(parent: Control, color: Color, caption: String) -> Label:
+	var pill := PanelContainer.new()
+	UiStyle.apply(pill, UiStyle.pill())
+	pill.tooltip_text = caption
+	parent.add_child(pill)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 8)
-	h.tooltip_text = tip
-	h.mouse_filter = Control.MOUSE_FILTER_PASS
+	pill.add_child(h)
 	var dot := Panel.new()
-	dot.custom_minimum_size = Vector2(18, 18)
+	dot.custom_minimum_size = Vector2(14, 14)
 	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = color
-	sb.set_corner_radius_all(9)
-	dot.add_theme_stylebox_override("panel", sb)
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var cap := Label.new()
-	cap.text = tip
-	cap.add_theme_font_size_override("font_size", 16)
-	cap.add_theme_color_override("font_color", Color(0.7, 0.75, 0.82))
-	var l := Label.new()
-	l.add_theme_font_size_override("font_size", 26)
-	l.add_theme_color_override("font_color", color.lightened(0.25))
+	UiStyle.apply(dot, UiStyle.sb(color, 7, 0))
 	h.add_child(dot)
+	var value := UiStyle.label("", 22, color.lightened(0.3), true)
+	h.add_child(value)
+	var cap := UiStyle.label(caption, 14, UiStyle.MUTED)
+	cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(cap)
-	h.add_child(l)
-	parent.add_child(h)
-	return l
+	return value
 
-func _build_top_right() -> void:
+func _build_controls() -> Control:
 	var p := PanelContainer.new()
+	UiStyle.apply(p, UiStyle.panel(false, 8))
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)
 	p.add_child(h)
 	for m in [1.0, 2.0, 3.0]:
-		var b := UiStyle.button("%dx" % int(m), Vector2(58, 44))
+		var b := UiStyle.button("%dx" % int(m), Vector2(54, 42))
 		b.toggle_mode = true
 		b.tooltip_text = "Game speed (F cycles)"
 		b.pressed.connect(func(): speed_pressed.emit(m))
 		_speed_buttons[m] = b
 		h.add_child(b)
-	var help := UiStyle.button("?", Vector2(44, 44))
+	var sep := VSeparator.new()
+	sep.add_theme_constant_override("separation", 8)
+	h.add_child(sep)
+	var help := UiStyle.button("?", Vector2(42, 42))
 	help.tooltip_text = "Controls (H)"
 	help.pressed.connect(func(): help_pressed.emit())
 	h.add_child(help)
-	var pause := UiStyle.button("Pause", Vector2(90, 44))
+	var pause := UiStyle.button("Pause", Vector2(84, 42))
 	pause.tooltip_text = "Pause (Esc / P)"
 	pause.pressed.connect(func(): pause_pressed.emit())
 	h.add_child(pause)
-	_place(p, Control.PRESET_TOP_RIGHT)
+	return p
 
-func _build_build_bar() -> void:
+## Compact portrait tiles: icon on top, name and cost below.
+func _build_build_bar() -> Control:
 	var p := PanelContainer.new()
+	UiStyle.apply(p, UiStyle.panel(false, 10))
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
+	h.add_theme_constant_override("separation", 8)
 	p.add_child(h)
 	var i := 1
 	for id in Defs.TOWER_ORDER:
 		var d: Dictionary = Defs.TOWERS[id]
-		var b := UiStyle.button("%s\n%dg   [%d]" % [d["name"], Defs.build_cost(id), i], Vector2(196, 72))
-		b.add_theme_font_size_override("font_size", 17)
+		var b := UiStyle.button("%s\n%dg  ·  %d" % [d["name"], Defs.build_cost(id), i], Vector2(124, 112))
+		b.add_theme_font_size_override("font_size", 14)
 		b.toggle_mode = true
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.add_theme_constant_override("icon_max_width", 52)
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.expand_icon = true
+		b.add_theme_constant_override("icon_max_width", 56)
 		b.tooltip_text = _tower_tooltip(id)
 		b.pressed.connect(func(): build_selected.emit(id))
 		_tower_buttons[id] = b
 		h.add_child(b)
 		i += 1
-	_place(p, Control.PRESET_CENTER_BOTTOM)
+	return p
 
 func _tower_tooltip(id: String) -> String:
 	var d: Dictionary = Defs.TOWERS[id]
@@ -410,28 +457,28 @@ func _tower_tooltip(id: String) -> String:
 		specs.append(d["specs"][sid]["name"])
 	return "%s\n%s\n%s\nTier IV: %s" % [d["name"], d["desc"], "  ·  ".join(parts), " or ".join(specs)]
 
-func _build_next_wave() -> void:
+func _build_next_wave() -> Control:
 	var p := PanelContainer.new()
+	UiStyle.apply(p, UiStyle.panel())
+	p.custom_minimum_size = Vector2(320, 0)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
+	v.add_theme_constant_override("separation", 10)
 	p.add_child(v)
-	_next_caption = Label.new()
-	_next_caption.text = "Next wave"
-	_next_caption.add_theme_font_size_override("font_size", 15)
-	_next_caption.add_theme_color_override("font_color", UiStyle.MUTED)
+	_next_caption = UiStyle.caption("Next wave")
 	v.add_child(_next_caption)
 	_chips = HBoxContainer.new()
-	_chips.add_theme_constant_override("separation", 12)
+	_chips.add_theme_constant_override("separation", 6)
 	v.add_child(_chips)
-	_next_btn = UiStyle.button("Start Wave 1  [Space]", Vector2(300, 64))
-	var sb := UiStyle.sb(Color(0.85, 0.55, 0.12), 12)
-	_next_btn.add_theme_stylebox_override("normal", sb)
-	_next_btn.add_theme_stylebox_override("hover", UiStyle.sb(Color(0.95, 0.65, 0.2), 12))
-	_next_btn.add_theme_stylebox_override("pressed", UiStyle.sb(Color(0.7, 0.45, 0.1), 12))
-	_next_btn.add_theme_font_size_override("font_size", 22)
+	_next_btn = UiStyle.primary(UiStyle.button("Start Wave 1  [Space]", Vector2(0, 54)))
+	_next_btn.add_theme_font_size_override("font_size", 18)
 	_next_btn.pressed.connect(func(): next_wave_pressed.emit())
 	v.add_child(_next_btn)
-	_place(p, Control.PRESET_BOTTOM_RIGHT)
+	_break_bar = UiStyle.progress_bar(UiStyle.ACCENT, 4)
+	_break_bar.max_value = 1.0
+	_break_bar.tooltip_text = "Time until the next wave starts on its own"
+	_break_bar.visible = false
+	v.add_child(_break_bar)
+	return p
 
 func _volume_rows(parent: Control) -> void:
 	var grid := GridContainer.new()
@@ -459,7 +506,7 @@ func _volume_rows(parent: Control) -> void:
 
 func _overlay() -> Array:
 	var o := ColorRect.new()
-	o.color = Color(0.02, 0.04, 0.08, 0.55)
+	o.color = Color(0.02, 0.04, 0.08, 0.45)
 	o.mouse_filter = Control.MOUSE_FILTER_STOP
 	_root.add_child(o)
 	o.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -468,8 +515,8 @@ func _overlay() -> Array:
 	o.add_child(c)
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var p := PanelContainer.new()
-	var sb := UiStyle.sb(Color(0.07, 0.09, 0.13, 0.94), 20)
-	sb.set_content_margin_all(36)
+	var sb := UiStyle.panel(true, 36)
+	sb.set_corner_radius_all(24)
 	p.add_theme_stylebox_override("panel", sb)
 	c.add_child(p)
 	var v := VBoxContainer.new()
@@ -485,6 +532,8 @@ func _title(parent: Control, text: String, size: int, color: Color = Color.WHITE
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
+	if size >= 40:
+		l.add_theme_font_override("font", UiStyle.bold())
 	parent.add_child(l)
 	return l
 

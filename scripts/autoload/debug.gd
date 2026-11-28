@@ -11,6 +11,7 @@ extends Node
 ##   --spec-flip            bot picks the other specialization than usual
 ##   --inspect              keep the enemy inspector on the newest enemy (screenshots)
 ##   --win-at=<frame>       end the run as a victory at that frame (end-screen screenshots)
+##   --window=<W>x<H>       windowed at that size (layout checks)
 ##   --gold=<n>             extra starting gold for autoplay (exercise late-game specializations)
 
 const Defs = preload("res://scripts/data/defs.gd")
@@ -57,6 +58,10 @@ func _ready() -> void:
 					difficulty = arg.trim_prefix("--difficulty=")
 				elif arg.begins_with("--win-at="):
 					win_at = int(arg.trim_prefix("--win-at="))
+				elif arg.begins_with("--window="):
+					var wh := arg.trim_prefix("--window=").split("x")
+					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+					DisplayServer.window_set_size(Vector2i(int(wh[0]), int(wh[1])))
 				elif arg.begins_with("--gold="):
 					extra_gold = int(arg.trim_prefix("--gold="))
 				elif arg.begins_with("--speed="):

@@ -30,6 +30,8 @@ func _ready() -> void:
 	cam.far = 500.0
 	add_child(cam)
 	cam.make_current()
+	distance = home_distance()
+	target_distance = distance
 	_apply(Vector3.ZERO)
 
 ## Smoothly recenters on the default view.
@@ -37,7 +39,13 @@ func reset_view() -> void:
 	_glide_goal = Vector3.ZERO
 	yaw = deg_to_rad(HOME_YAW)
 	pitch = deg_to_rad(HOME_PITCH)
-	target_distance = HOME_DISTANCE
+	target_distance = home_distance()
+
+## Default zoom, pulled back on windows narrower than 16:9 so the whole island stays in view.
+func home_distance() -> float:
+	var vp := get_viewport().get_visible_rect().size
+	var aspect := vp.x / maxf(vp.y, 1.0)
+	return clampf(HOME_DISTANCE * maxf(1.0, (16.0 / 9.0) / aspect), min_distance, max_distance)
 
 ## Smoothly moves the focus to a world point (cancelled by manual panning).
 func glide_to(point: Vector3) -> void:
