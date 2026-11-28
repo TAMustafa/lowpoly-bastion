@@ -10,6 +10,14 @@ A low-poly 3D tower defense game for macOS, built with **Godot 4.7** (GDScript).
 
 Or open the folder in the Godot editor and press ▶.
 
+### Desktop launcher
+
+```bash
+tools/make_launcher.sh            # puts "Lowpoly Bastion.app" on the Desktop (or pass a folder)
+```
+
+The launcher starts the game from this folder with `/Applications/Godot.app`; rerun the script if either moves. The icon is rendered from the game's own models with `godot --path . -s res://tools/make_icon.gd`.
+
 ## Test
 
 ```bash
