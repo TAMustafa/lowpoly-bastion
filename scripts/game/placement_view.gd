@@ -11,6 +11,8 @@ var _range := MeshInstance3D.new()
 var _tile := MeshInstance3D.new()
 var _sel_ring := MeshInstance3D.new()
 var _preview := MeshInstance3D.new()
+var _aim := MeshInstance3D.new()
+var _aim_bad := MeshInstance3D.new()
 
 func _ready() -> void:
 	_ghost.add_child(_ghost_base)
@@ -20,14 +22,16 @@ func _ready() -> void:
 	_tile.mesh = MeshFactory.tile_highlight()
 	_sel_ring.mesh = MeshFactory.selection_ring()
 	_preview.mesh = MeshFactory.range_disc(Color(1.0, 0.8, 0.25))
-	for mi in [_ghost_base, _ghost_head, _range, _tile, _sel_ring, _preview]:
+	_aim.mesh = MeshFactory.range_disc(Color(1.0, 0.45, 0.2))
+	_aim_bad.mesh = MeshFactory.range_disc(Color(1.0, 0.2, 0.2))
+	for mi in [_ghost_base, _ghost_head, _range, _tile, _sel_ring, _preview, _aim, _aim_bad]:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for n in [_range, _tile, _sel_ring, _preview]:
+	for n in [_range, _tile, _sel_ring, _preview, _aim, _aim_bad]:
 		add_child(n)
 	hide_all()
 
 func hide_all() -> void:
-	for n in [_ghost, _range, _tile, _sel_ring, _preview]:
+	for n in [_ghost, _range, _tile, _sel_ring, _preview, _aim, _aim_bad]:
 		n.visible = false
 
 func set_ghost_type(type_id: String) -> void:
@@ -65,6 +69,15 @@ func show_selection(pos: Vector3) -> void:
 
 func hide_selection() -> void:
 	_sel_ring.visible = false
+
+## Ability targeting ring (orange when the spot is valid, red otherwise).
+func show_aim(pos: Vector3, r: float, valid: bool) -> void:
+	_place_disc(_aim if valid else _aim_bad, pos + Vector3(0, 0.1, 0), r)
+	(_aim_bad if valid else _aim).visible = false
+
+func hide_aim() -> void:
+	_aim.visible = false
+	_aim_bad.visible = false
 
 func show_upgrade_preview(pos: Vector3, r: float) -> void:
 	_place_disc(_preview, pos + Vector3(0, 0.09, 0), r)

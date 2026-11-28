@@ -11,6 +11,9 @@ const MeshFactory = preload("res://scripts/render/mesh_factory.gd")
 signal died(enemy: Node3D)
 signal leaked(enemy: Node3D)
 signal healed_allies(enemy: Node3D)
+## Boss abilities (handled by the main scene / Combat).
+signal summon_requested(enemy: Node3D, type_id: String, count: int)
+signal stun_requested(enemy: Node3D, radius: float, duration: float)
 
 const FLY_HEIGHT := 2.4
 
@@ -37,7 +40,11 @@ var flying := false
 var phased := false
 var untargetable := false   ## burrowed
 var status := StatusEffects.new()
-var allies: Array = []      ## shared enemy list (for healers)
+var allies: Array = []      ## shared enemy list (for healers / boss auras)
+var blockers: Array = []    ## active barricades (ability) that stop ground enemies
+var is_boss := false
+var shield_t := 0.0         ## > 0 while inside a Sand Colossus aura
+var shield_amount := 0.0
 
 var _body := MeshInstance3D.new()
 var _bar := MeshInstance3D.new()
@@ -46,6 +53,8 @@ var _bob := 0.0
 var _hit_tween: Tween
 var _trait_t := 0.0
 var _heal_t := 0.0
+var _boss_t := 0.0
+var _aura_t := 0.0
 var _visual := ""
 
 static func clear_cache() -> void:
@@ -65,6 +74,7 @@ func setup(id: String, p_def: Dictionary, hp_mult: float, speed_mult: float, pat
 	lives_cost = int(def["lives"])
 	unit_scale = float(def["scale"])
 	flying = bool(def.get("flying", false))
+	is_boss = bool(def.get("boss", false))
 	# Flyers ignore the road: straight line from the entry point to the exit.
 	if flying:
 		var direct: Array[Vector3] = [path[0], path[-1]]
@@ -95,6 +105,8 @@ func _ready() -> void:
 	_bar.mesh = _bar_mesh
 	_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bar.position = Vector3(0, 1.75 * unit_scale + 0.1 + (FLY_HEIGHT if flying else 0.0), 0)
+	if is_boss:
+		_bar.scale = Vector3(2.2, 1.6, 1.0)
 	_bar.visible = false
 	add_child(_bar)
 	if def.get("burrowing", false):
@@ -123,6 +135,12 @@ func _physics_process(delta: float) -> void:
 
 func _move(delta: float) -> void:
 	var move_speed := speed * status.speed_factor() * (1.3 if untargetable else 1.0)
+	if not flying and not untargetable:
+		for b in blockers:
+			if is_instance_valid(b) and b.blocks(global_position):
+				b.batter(delta * (60.0 if is_boss else 20.0))
+				move_speed = 0.0
+				break
 	var remaining := move_speed * delta
 	var dir := Vector3.ZERO
 	while remaining > 0.0 and wp_index < waypoints.size():
@@ -160,12 +178,35 @@ func _update_trait(delta: float) -> void:
 			untargetable = under
 			_mound.visible = under
 			_bar.visible = _bar.visible and not under
+	if shield_t > 0.0:
+		shield_t -= delta
+	if is_boss:
+		_update_boss(delta)
 	if def.has("heal_radius"):
 		_heal_t -= delta
 		if _heal_t <= 0.0:
 			_heal_t = 1.0
 			if _heal_allies():
 				healed_allies.emit(self)
+
+func _update_boss(delta: float) -> void:
+	_boss_t += delta
+	if def.has("summon_every") and _boss_t >= float(def["summon_every"]):
+		_boss_t = 0.0
+		summon_requested.emit(self, def["summon_type"], int(def["summon_count"]))
+	if def.has("stun_every") and _boss_t >= float(def["stun_every"]):
+		_boss_t = 0.0
+		stun_requested.emit(self, float(def["stun_radius"]), float(def["stun_time"]))
+	if def.has("aura_radius"):
+		_aura_t -= delta
+		if _aura_t <= 0.0:
+			_aura_t = 0.25
+			var r2 := float(def["aura_radius"]) * float(def["aura_radius"])
+			for a in allies:
+				if is_instance_valid(a) and a != self and not a.dead \
+						and a.global_position.distance_squared_to(global_position) <= r2:
+					a.shield_t = 0.5
+					a.shield_amount = float(def["aura_reduction"])
 
 ## Heals wounded allies in range by heal_hps (scaled like hp). Returns true if anyone was healed.
 func _heal_allies() -> bool:
@@ -185,6 +226,8 @@ func heal(amount: float) -> void:
 
 func _update_visual() -> void:
 	var v := "phased" if phased else status.visual()
+	if v == "" and shield_t > 0.0:
+		v = "shielded"
 	if v == _visual:
 		return
 	_visual = v
@@ -198,7 +241,7 @@ static func _overlay(kind: String) -> StandardMaterial3D:
 		m.albedo_color = {
 			"frozen": Color(0.7, 0.92, 1.0, 0.6), "slowed": Color(0.45, 0.8, 1.0, 0.35),
 			"burning": Color(1.0, 0.45, 0.1, 0.4), "brittle": Color(0.75, 0.5, 1.0, 0.4),
-			"phased": Color(0.9, 0.95, 1.0, 0.55),
+			"phased": Color(0.9, 0.95, 1.0, 0.55), "shielded": Color(1.0, 0.82, 0.35, 0.45),
 		}[kind]
 		_overlays[kind] = m
 	return _overlays[kind]
@@ -229,6 +272,8 @@ func take_damage(amount: float, damage_type: String) -> float:
 	if dead:
 		return 0.0
 	var dealt := Damage.compute(amount, damage_type, armor, magic_resist, phased) * status.damage_taken_multiplier()
+	if shield_t > 0.0:
+		dealt *= 1.0 - shield_amount
 	if dealt <= 0.0:
 		return 0.0
 	dealt = _apply_damage(dealt)

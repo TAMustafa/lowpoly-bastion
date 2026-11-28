@@ -12,6 +12,9 @@ extends Node
 ##   --inspect              keep the enemy inspector on the newest enemy (screenshots)
 ##   --win-at=<frame>       end the run as a victory at that frame (end-screen screenshots)
 ##   --window=<W>x<H>       windowed at that size (layout checks)
+##   --level=<id|index>     campaign map for autoplay (default: first)
+##   --start-wave=<n>       skip ahead so the next wave is n (boss screenshots)
+##   --no-abilities         bot never uses abilities
 ##   --gold=<n>             extra starting gold for autoplay (exercise late-game specializations)
 
 const Defs = preload("res://scripts/data/defs.gd")
@@ -29,6 +32,9 @@ var extra_gold := 0
 var spec_flip := false
 var inspect := false
 var win_at := -1
+var level := "0"
+var use_abilities := true
+var start_wave := 0
 
 var _frame := 0
 var _main
@@ -49,6 +55,7 @@ func _ready() -> void:
 			"--fx-markers": fx_markers = true
 			"--spec-flip": spec_flip = true
 			"--inspect": inspect = true
+			"--no-abilities": use_abilities = false
 			_:
 				if arg.begins_with("--shot="):
 					shot_path = arg.trim_prefix("--shot=")
@@ -56,6 +63,10 @@ func _ready() -> void:
 					shot_frames = int(arg.trim_prefix("--frames="))
 				elif arg.begins_with("--difficulty="):
 					difficulty = arg.trim_prefix("--difficulty=")
+				elif arg.begins_with("--start-wave="):
+					start_wave = int(arg.trim_prefix("--start-wave="))
+				elif arg.begins_with("--level="):
+					level = arg.trim_prefix("--level=")
 				elif arg.begins_with("--win-at="):
 					win_at = int(arg.trim_prefix("--win-at="))
 				elif arg.begins_with("--window="):
@@ -92,7 +103,11 @@ func mark(parent: Node3D, pos: Vector3) -> void:
 func _start_autoplay() -> void:
 	_main = get_tree().current_scene
 	_main.game_over.connect(_on_game_over)
-	_main.start_game(difficulty)
+	var idx: int = int(level) if level.is_valid_int() else _main.Campaign.index_of(level)
+	_main.start_level(maxi(idx, 0), difficulty)
+	_main.abilities.unlock_all = use_abilities
+	if start_wave > 1:
+		_main.waves.wave_index = start_wave - 1
 	_main.set_speed(speed)
 	Game.earn(extra_gold)
 	if sim:
@@ -137,9 +152,11 @@ func _physics_process(delta: float) -> void:
 	if _think > 0.0:
 		return
 	_think = 0.5 if extra_gold == 0 else 0.1
-	if _main.wave_index() == 0:
+	if not _main.waves.spawning and _main.waves.break_timer <= 0.0:
 		_main.request_next_wave()
 	_bot_spend()
+	if use_abilities:
+		_bot_abilities()
 
 func _bot_spend() -> void:
 	var towers: Dictionary = _main.towers
@@ -194,9 +211,39 @@ func _tower_summary() -> String:
 		parts.append("%s%d%s" % [t.type_id.left(3), t.level() + 1, ("/" + t.spec) if t.spec != "" else ""])
 	return ",".join(parts)
 
+## Meteor the densest cluster, freeze when something is about to leak or a boss is out,
+## barricade the road a few tiles before the castle while a wave is running.
+func _bot_abilities() -> void:
+	var enemies: Array = _main.enemies
+	if enemies.is_empty():
+		return
+	var ab = _main.abilities
+	if ab.is_ready("meteor"):
+		var best_pos := Vector3.ZERO
+		var best_n := 0
+		for e in enemies:
+			var n := 0
+			for o in enemies:
+				if e.global_position.distance_to(o.global_position) <= 3.0:
+					n += 1
+			if n > best_n:
+				best_n = n
+				best_pos = e.global_position
+		if best_n >= 5 or (_main._boss != null and best_n >= 1):
+			ab.cast("meteor", best_pos)
+	if ab.is_ready("freeze"):
+		var path_len: float = _main.map.path_cells.size() * 2.0
+		for e in enemies:
+			if e.progress > path_len * 0.8 or e.is_boss:
+				ab.cast("freeze")
+				break
+	if ab.is_ready("barricade") and _main.waves.wave_active():
+		var cells: Array = _main.map.path_cells
+		ab.cast("barricade", _main.map.cell_to_world(cells[maxi(cells.size() - 5, 1)]))
+
 func _on_game_over(won: bool, summary: Dictionary) -> void:
 	print("  leaked by type: ", summary["leaked_types"])
-	print("SIM_RESULT difficulty=%s won=%s lives=%d wave=%d towers=%d kills=%d leaked=%d gold_earned=%d" % [
-		difficulty, won, Game.lives, summary["wave"], _main.towers.size(), summary["kills"], summary["leaked"], Game.gold_earned])
+	print("SIM_RESULT level=%s difficulty=%s won=%s lives=%d wave=%d towers=%d kills=%d leaked=%d gold_earned=%d" % [
+		_main.level["id"], difficulty, won, Game.lives, summary["wave"], _main.towers.size(), summary["kills"], summary["leaked"], Game.gold_earned])
 	if sim:
 		get_tree().quit()

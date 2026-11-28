@@ -8,6 +8,7 @@ const TowerCard = preload("res://scripts/ui/tower_card.gd")
 const Portraits = preload("res://scripts/ui/portraits.gd")
 const Notifier = preload("res://scripts/ui/notifier.gd")
 const EnemyInspector = preload("res://scripts/ui/enemy_inspector.gd")
+const Campaign = preload("res://scripts/data/campaign.gd")
 
 signal build_selected(type_id: String)
 signal next_wave_pressed
@@ -19,6 +20,9 @@ signal menu_pressed
 signal difficulty_chosen(id: String)
 signal help_pressed
 signal give_up_pressed
+signal level_chosen(index: int)
+signal next_level_pressed
+signal ability_pressed(id: String)
 
 var _root: Control
 var _hud: Control
@@ -42,11 +46,26 @@ var _gold_target := 0
 var _danger: ColorRect
 var _danger_on := false
 var _help: Control
-var _menu_sub: Label
 var _end_chart: VBoxContainer
 var _end_star_labels: Array[Label] = []
 var _menu: Control
 var _menu_best := {}
+var _menu_levels: Array = []
+var _page_campaign: VBoxContainer
+var _page_difficulty: VBoxContainer
+var _level_buttons: Array[Button] = []
+var _diff_title: Label
+var _diff_sub: Label
+var _campaign_stars: Label
+var _ability_info: Label
+var _end_next: Button
+var _boss_panel: PanelContainer
+var _ability_buttons := {}
+var _ability_bars := {}
+var _ability_key := ""
+var _next_state := ["", false, {}]
+var _boss_name: Label
+var _boss_bar: ProgressBar
 var _pause: Control
 var _end: Control
 var _end_title: Label
@@ -83,11 +102,28 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- public API
 
-func show_menu(best: Dictionary, subtitle: String) -> void:
-	_menu_sub.text = subtitle
-	for id in _menu_best:
-		var s := int(best.get(id, 0))
-		_menu_best[id].text = _stars_text(s) if s > 0 else "not cleared"
+## levels: one dict per map (index, id, name, biome, waves, boss, unlocked, best, per_difficulty).
+func show_menu(levels: Array) -> void:
+	_menu_levels = levels
+	var total := 0
+	for i in levels.size():
+		var info: Dictionary = levels[i]
+		total += int(info["best"])
+		var b := _level_buttons[i]
+		b.disabled = not info["unlocked"]
+		if info["unlocked"]:
+			var stars := _stars_text(int(info["best"])) if int(info["best"]) > 0 else "not cleared"
+			b.text = "%s\n%s   ·   %d waves%s" % [info["name"], stars, info["waves"], "   ·   BOSS" if info["boss"] != "" else ""]
+		else:
+			b.text = "%s\nLocked: win the previous map" % info["name"]
+	_campaign_stars.text = "★ %d / %d" % [total, levels.size() * 3]
+	var parts := []
+	for id in Defs.ABILITY_ORDER:
+		var a: Dictionary = Defs.ABILITIES[id]
+		var need := int(a["unlock_stars"])
+		parts.append("%s %s" % [a["name"], "✓" if total >= need else "(%d★)" % need])
+	_ability_info.text = "Abilities:  " + "   ·   ".join(parts)
+	_show_page(true)
 	_sync_sliders()
 	_menu.visible = true
 	_pause.visible = false
@@ -115,7 +151,8 @@ func show_help(on: bool) -> void:
 	_help.visible = on
 
 ## chart: Array of {type, name, damage} (top towers), shown as bars with portraits.
-func show_end(won: bool, stars: int, stats_text: String, chart: Array) -> void:
+func show_end(won: bool, stars: int, stats_text: String, chart: Array, has_next: bool = false) -> void:
+	_end_next.visible = won and has_next
 	_end_title.text = "Victory!" if won else "Defeat"
 	_end_title.add_theme_color_override("font_color", UiStyle.ACCENT if won else Color(1, 0.45, 0.4))
 	_end_stats.text = stats_text
@@ -236,6 +273,7 @@ func set_speed(mult: float) -> void:
 
 ## summary: {enemy_type: count} for the upcoming wave (empty after the last wave).
 func set_next_wave(text: String, enabled: bool, summary: Dictionary) -> void:
+	_next_state = [text, enabled, summary]
 	_next_btn.text = text
 	_next_btn.disabled = not enabled
 	for c in _chips.get_children():
@@ -320,6 +358,11 @@ func _build_frame() -> void:
 	var controls := _build_controls()
 	controls.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	top.add_child(controls)
+	# Boss health bar, centered under the top bar (hidden unless a boss is alive).
+	var boss_row: HBoxContainer = _passive(HBoxContainer.new())
+	boss_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(boss_row)
+	boss_row.add_child(_build_boss_bar())
 	# Spacer pushes the bottom bar down.
 	var mid: Control = _passive(Control.new())
 	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -329,9 +372,12 @@ func _build_frame() -> void:
 	var bottom: HBoxContainer = _passive(HBoxContainer.new())
 	bottom.add_theme_constant_override("separation", 16)
 	col.add_child(bottom)
-	var left: Control = _passive(Control.new())
+	var left: HBoxContainer = _passive(HBoxContainer.new())
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom.add_child(left)
+	var powers := _build_abilities()
+	powers.size_flags_vertical = Control.SIZE_SHRINK_END
+	left.add_child(powers)
 	var build := _build_build_bar()
 	build.size_flags_vertical = Control.SIZE_SHRINK_END
 	bottom.add_child(build)
@@ -342,6 +388,89 @@ func _build_frame() -> void:
 	var next := _build_next_wave()
 	next.size_flags_vertical = Control.SIZE_SHRINK_END
 	right.add_child(next)
+
+const ABILITY_COLORS := {"meteor": Color(0.85, 0.38, 0.15), "freeze": Color(0.3, 0.62, 0.85), "barricade": Color(0.55, 0.4, 0.25)}
+
+func _build_abilities() -> Control:
+	var p := PanelContainer.new()
+	UiStyle.apply(p, UiStyle.panel(false, 10))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	p.add_child(v)
+	v.add_child(UiStyle.caption("Abilities"))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	v.add_child(h)
+	for id in Defs.ABILITY_ORDER:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 4)
+		h.add_child(col)
+		var b := UiStyle.button("", Vector2(96, 70))
+		b.add_theme_font_size_override("font_size", 14)
+		var c: Color = ABILITY_COLORS[id]
+		b.add_theme_stylebox_override("normal", UiStyle.sb(c.darkened(0.25), 12))
+		b.add_theme_stylebox_override("hover", UiStyle.sb(c, 12))
+		b.add_theme_stylebox_override("pressed", UiStyle.sb(c.lightened(0.2), 12))
+		b.pressed.connect(func(): ability_pressed.emit(id))
+		col.add_child(b)
+		var bar := UiStyle.progress_bar(c.lightened(0.3), 4)
+		bar.max_value = 1.0
+		col.add_child(bar)
+		_ability_buttons[id] = b
+		_ability_bars[id] = bar
+	return p
+
+## states: from Abilities.states(). Only redraws when something visible changed.
+func set_abilities(states: Array) -> void:
+	var key := ""
+	for st in states:
+		key += "%s%s%d" % [st["id"], st["state"], ceili(st["remaining"])]
+	if key == _ability_key:
+		return
+	_ability_key = key
+	for st in states:
+		var b: Button = _ability_buttons[st["id"]]
+		var bar: ProgressBar = _ability_bars[st["id"]]
+		var short: String = st["short"]
+		match st["state"]:
+			"ready":
+				b.text = "%s\n[%s]" % [short, st["key"]]
+				b.disabled = false
+				bar.value = 1.0
+			"cooldown":
+				b.text = "%s\n%ds" % [short, ceili(st["remaining"])]
+				b.disabled = true
+				bar.value = st["fraction"]
+			_:
+				b.text = "%s\n%d★" % [short, st["unlock"]]
+				b.disabled = true
+				bar.value = 0.0
+		b.tooltip_text = "%s  [%s]\n%s%s" % [st["name"], st["key"], st["desc"],
+			"\nUnlocks at %d campaign stars." % st["unlock"] if st["state"] == "locked" else ""]
+
+func _build_boss_bar() -> Control:
+	_boss_panel = PanelContainer.new()
+	UiStyle.apply(_boss_panel, UiStyle.accent_panel(Color(1.0, 0.4, 0.35), 12))
+	_boss_panel.custom_minimum_size = Vector2(560, 0)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	_boss_panel.add_child(v)
+	_boss_name = UiStyle.label("", 20, Color(1.0, 0.6, 0.55), true)
+	_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_boss_name)
+	_boss_bar = UiStyle.progress_bar(Color(0.95, 0.3, 0.28), 12)
+	v.add_child(_boss_bar)
+	_boss_panel.visible = false
+	return _boss_panel
+
+## Shows the boss health bar while a boss is alive (empty name hides it).
+func set_boss(boss_name: String, hp: float, max_hp: float) -> void:
+	_boss_panel.visible = boss_name != ""
+	if boss_name == "":
+		return
+	_boss_name.text = "%s   ·   %d / %d" % [boss_name, ceili(hp), ceili(max_hp)]
+	_boss_bar.max_value = max_hp
+	_boss_bar.value = hp
 
 func _build_stats() -> Control:
 	var p := PanelContainer.new()
@@ -541,10 +670,54 @@ func _build_menu() -> Control:
 	var r := _overlay()
 	var v: VBoxContainer = r[1]
 	_title(v, "LOWPOLY BASTION", 64, UiStyle.ACCENT)
-	_menu_sub = _title(v, "", 20, Color(0.75, 0.8, 0.88))
+	# Page 1: campaign map select (three biome columns).
+	_page_campaign = VBoxContainer.new()
+	_page_campaign.add_theme_constant_override("separation", 14)
+	v.add_child(_page_campaign)
+	var head := HBoxContainer.new()
+	head.alignment = BoxContainer.ALIGNMENT_CENTER
+	head.add_theme_constant_override("separation", 16)
+	_page_campaign.add_child(head)
+	head.add_child(UiStyle.label("Campaign", 22, UiStyle.MUTED, true))
+	_campaign_stars = UiStyle.label("", 22, UiStyle.ACCENT, true)
+	head.add_child(_campaign_stars)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 16)
+	_page_campaign.add_child(cols)
+	var index := 0
+	for biome in Campaign.BIOME_ORDER:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 8)
+		cols.add_child(col)
+		col.add_child(UiStyle.caption(Campaign.BIOME_NAMES[biome]))
+		for lvl in Campaign.LEVELS:
+			if lvl["biome"] != biome:
+				continue
+			var b := UiStyle.button(lvl["name"], Vector2(290, 74))
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.add_theme_font_size_override("font_size", 17)
+			var i := index
+			b.pressed.connect(func(): _choose_level(i))
+			col.add_child(b)
+			_level_buttons.append(b)
+			index += 1
+	_ability_info = UiStyle.label("", 15, UiStyle.MUTED)
+	_ability_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_page_campaign.add_child(_ability_info)
+	var vol_box := CenterContainer.new()
+	_page_campaign.add_child(vol_box)
+	_volume_rows(vol_box)
+	_title(_page_campaign, "Press H in game for controls", 15, Color(0.65, 0.7, 0.78))
+	# Page 2: difficulty for the chosen map.
+	_page_difficulty = VBoxContainer.new()
+	_page_difficulty.add_theme_constant_override("separation", 14)
+	v.add_child(_page_difficulty)
+	_diff_title = _title(_page_difficulty, "", 30, UiStyle.TEXT)
+	_diff_title.add_theme_font_override("font", UiStyle.bold())
+	_diff_sub = _title(_page_difficulty, "", 17, UiStyle.MUTED)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 14)
-	v.add_child(h)
+	_page_difficulty.add_child(h)
 	for id in Defs.DIFFICULTY_ORDER:
 		var d: Dictionary = Defs.DIFFICULTIES[id]
 		var col := VBoxContainer.new()
@@ -556,11 +729,29 @@ func _build_menu() -> Control:
 		var best := _title(col, "", 18, UiStyle.ACCENT)
 		_menu_best[id] = best
 		h.add_child(col)
-	var vol_box := CenterContainer.new()
-	v.add_child(vol_box)
-	_volume_rows(vol_box)
-	_title(v, "Press H in game for controls", 16, Color(0.65, 0.7, 0.78))
+	var back := UiStyle.button("←  Back to maps", Vector2(240, 48))
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.pressed.connect(func(): _show_page(true))
+	_page_difficulty.add_child(back)
+	_page_difficulty.visible = false
 	return r[0]
+
+func _choose_level(index: int) -> void:
+	var info: Dictionary = _menu_levels[index]
+	_diff_title.text = info["name"]
+	var boss := ""
+	if info["boss"] != "":
+		boss = "   ·   Boss: %s" % Defs.ENEMIES[info["boss"]]["name"]
+	_diff_sub.text = "%s   ·   %d waves%s" % [Campaign.BIOME_NAMES[info["biome"]], info["waves"], boss]
+	for id in _menu_best:
+		var st := int(info["per_difficulty"].get(id, 0))
+		_menu_best[id].text = _stars_text(st) if st > 0 else "not cleared"
+	_show_page(false)
+	level_chosen.emit(index)
+
+func _show_page(campaign: bool) -> void:
+	_page_campaign.visible = campaign
+	_page_difficulty.visible = not campaign
 
 func _build_pause() -> Control:
 	var r := _overlay()
@@ -590,6 +781,9 @@ func _build_end() -> Control:
 	_end_chart = VBoxContainer.new()
 	_end_chart.add_theme_constant_override("separation", 6)
 	v.add_child(_end_chart)
+	_end_next = UiStyle.primary(UiStyle.button("Next map  →", Vector2(280, 56)))
+	_end_next.pressed.connect(func(): next_level_pressed.emit())
+	v.add_child(_end_next)
 	for pair in [["Play Again", restart_pressed], ["Main Menu", menu_pressed]]:
 		var b := UiStyle.button(pair[0], Vector2(280, 56))
 		var sig: Signal = pair[1]
@@ -602,6 +796,7 @@ const CONTROLS := [
 	["Cancel", "Right-click or Esc"],
 	["Tower", "Click to select  ·  U upgrade  ·  X sell  ·  T targeting"],
 	["Waves", "Space starts the next wave (early = bonus gold)"],
+	["Abilities", "7 Meteor Strike  ·  8 Time Freeze  ·  9 Barricade (unlocked with campaign stars)"],
 	["Speed", "F cycles 1× / 2× / 3×  ·  P or Esc pauses"],
 	["Camera", "WASD / arrows pan  ·  Q/E or right-drag rotate  ·  wheel / pinch zoom"],
 	["", "Middle-drag pan  ·  C centers on the selected tower  ·  Home resets the view"],
@@ -648,6 +843,8 @@ void fragment() {
 func _apply_portraits() -> void:
 	for id in _tower_buttons:
 		_tower_buttons[id].icon = portraits.tower(id)
+	# Chips built before the portraits existed fell back to text; rebuild them.
+	set_next_wave(_next_state[0], _next_state[1], _next_state[2])
 
 func _stars_text(n: int) -> String:
 	return "★".repeat(n) + "☆".repeat(3 - n)

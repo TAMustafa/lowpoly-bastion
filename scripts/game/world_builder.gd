@@ -4,11 +4,14 @@ extends RefCounted
 
 const LevelMap = preload("res://scripts/map/level_map.gd")
 const MeshFactory = preload("res://scripts/render/mesh_factory.gd")
+const Palette = preload("res://scripts/core/palette.gd")
 
-static func build(parent: Node3D, map: LevelMap) -> void:
-	_build_environment(parent)
-	_add_mesh(parent, MeshFactory.terrain(map), Vector3.ZERO, 0.0, true)
-	_add_mesh(parent, MeshFactory.ocean(), Vector3.ZERO, 0.0, false)
+## Builds everything static for a map in the given biome under `parent` (free it to unload).
+static func build(parent: Node3D, map: LevelMap, biome_id: String) -> void:
+	var biome := Palette.biome(biome_id)
+	_build_environment(parent, biome)
+	_add_mesh(parent, MeshFactory.terrain(map, biome), Vector3.ZERO, 0.0, true)
+	_add_mesh(parent, MeshFactory.ocean(biome["ocean"]), Vector3.ZERO, 0.0, false)
 	_add_mesh(parent, MeshFactory.spawn_gate(), map.cell_to_world(map.start),
 		facing(map.path_cells[1] - map.path_cells[0]), true)
 
@@ -25,11 +28,11 @@ static func _add_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, rot_y: float, sh
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 
-static func _build_environment(parent: Node3D) -> void:
+static func _build_environment(parent: Node3D, biome: Dictionary) -> void:
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.36, 0.6, 0.9)
-	sky_mat.sky_horizon_color = Color(0.75, 0.86, 0.95)
-	sky_mat.ground_horizon_color = Color(0.75, 0.86, 0.95)
+	sky_mat.sky_top_color = biome["sky_top"]
+	sky_mat.sky_horizon_color = biome["sky_horizon"]
+	sky_mat.ground_horizon_color = biome["sky_horizon"]
 	sky_mat.ground_bottom_color = Color(0.3, 0.55, 0.8)
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
@@ -47,7 +50,7 @@ static func _build_environment(parent: Node3D) -> void:
 	env.glow_intensity = 0.4
 	env.glow_bloom = 0.05
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.72, 0.84, 0.95)
+	env.fog_light_color = biome["fog"]
 	env.fog_density = 0.0015
 	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
@@ -57,7 +60,7 @@ static func _build_environment(parent: Node3D) -> void:
 	parent.add_child(we)
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-52), deg_to_rad(-38), 0)
-	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_color = biome["sun"]
 	sun.light_energy = 1.4
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.04

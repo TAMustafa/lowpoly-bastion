@@ -107,26 +107,51 @@ const TOWERS := {
 
 ## Enemy flags: flying, phasing, burrowing, heal_radius/heal_hps, split_type/split_count.
 const ENEMIES := {
-	"grunt": {"name": "Grunt", "hp": 60.0, "speed": 2.2, "armor": 0.0, "magic_resist": 0.0, "bounty": 5, "lives": 1, "scale": 1.0,
+	"grunt": {"threat": 1.0, "interval": 0.8, "name": "Grunt", "hp": 60.0, "speed": 2.2, "armor": 0.0, "magic_resist": 0.0, "bounty": 5, "lives": 1, "scale": 1.0,
 		"desc": "Plain foot soldier."},
-	"runner": {"name": "Runner", "hp": 34.0, "speed": 4.0, "armor": 0.0, "magic_resist": 0.0, "bounty": 4, "lives": 1, "scale": 0.85,
+	"runner": {"threat": 0.8, "interval": 0.45, "name": "Runner", "hp": 34.0, "speed": 4.0, "armor": 0.0, "magic_resist": 0.0, "bounty": 4, "lives": 1, "scale": 0.85,
 		"desc": "Fast and fragile."},
-	"brute": {"name": "Brute", "hp": 240.0, "speed": 1.35, "armor": 0.5, "magic_resist": 0.0, "bounty": 14, "lives": 2, "scale": 1.3,
+	"brute": {"threat": 4.0, "interval": 2.2, "name": "Brute", "hp": 240.0, "speed": 1.35, "armor": 0.5, "magic_resist": 0.0, "bounty": 14, "lives": 2, "scale": 1.3,
 		"desc": "Heavy armor halves physical damage. Use magic."},
-	"swarm": {"name": "Swarmling", "hp": 14.0, "speed": 3.2, "armor": 0.0, "magic_resist": 0.0, "bounty": 2, "lives": 1, "scale": 0.55,
+	"swarm": {"threat": 0.3, "interval": 0.25, "name": "Swarmling", "hp": 14.0, "speed": 3.2, "armor": 0.0, "magic_resist": 0.0, "bounty": 2, "lives": 1, "scale": 0.55,
 		"desc": "Comes in packs. Splash and fire excel."},
-	"shield": {"name": "Shieldbearer", "hp": 160.0, "speed": 1.8, "armor": 0.2, "magic_resist": 0.75, "bounty": 10, "lives": 1, "scale": 1.1,
+	"shield": {"threat": 3.0, "interval": 1.4, "name": "Shieldbearer", "hp": 160.0, "speed": 1.8, "armor": 0.2, "magic_resist": 0.75, "bounty": 10, "lives": 1, "scale": 1.1,
 		"desc": "Magic shield resists magic. Use physical damage."},
-	"healer": {"name": "Healer", "hp": 90.0, "speed": 2.0, "armor": 0.0, "magic_resist": 0.2, "bounty": 10, "lives": 1, "scale": 1.0,
+	"healer": {"threat": 2.5, "interval": 1.6, "name": "Healer", "hp": 90.0, "speed": 2.0, "armor": 0.0, "magic_resist": 0.2, "bounty": 10, "lives": 1, "scale": 1.0,
 		"heal_radius": 3.0, "heal_hps": 10.0, "desc": "Heals nearby enemies. Kill it first."},
-	"splitter": {"name": "Splitter", "hp": 140.0, "speed": 1.9, "armor": 0.0, "magic_resist": 0.0, "bounty": 8, "lives": 1, "scale": 1.15,
+	"splitter": {"threat": 3.0, "interval": 1.5, "name": "Splitter", "hp": 140.0, "speed": 1.9, "armor": 0.0, "magic_resist": 0.0, "bounty": 8, "lives": 1, "scale": 1.15,
 		"split_type": "swarm", "split_count": 3, "desc": "Bursts into Swarmlings when killed."},
-	"flyer": {"name": "Flyer", "hp": 45.0, "speed": 2.2, "armor": 0.0, "magic_resist": 0.0, "bounty": 8, "lives": 1, "scale": 0.9,
+	"flyer": {"threat": 1.5, "interval": 0.8, "name": "Flyer", "hp": 45.0, "speed": 2.2, "armor": 0.0, "magic_resist": 0.0, "bounty": 8, "lives": 1, "scale": 0.9,
 		"flying": true, "desc": "Flies straight to the castle. Cannons and fire can't hit it."},
-	"burrower": {"name": "Burrower", "hp": 130.0, "speed": 2.4, "armor": 0.3, "magic_resist": 0.0, "bounty": 9, "lives": 1, "scale": 1.0,
+	"burrower": {"threat": 2.5, "interval": 1.0, "name": "Burrower", "hp": 130.0, "speed": 2.4, "armor": 0.3, "magic_resist": 0.0, "bounty": 9, "lives": 1, "scale": 1.0,
 		"burrowing": true, "desc": "Digs underground where towers can't reach it."},
-	"ghost": {"name": "Ghost", "hp": 100.0, "speed": 2.3, "armor": 0.0, "magic_resist": 0.0, "bounty": 9, "lives": 1, "scale": 1.0,
+	"ghost": {"threat": 2.5, "interval": 1.0, "name": "Ghost", "hp": 100.0, "speed": 2.3, "armor": 0.0, "magic_resist": 0.0, "bounty": 9, "lives": 1, "scale": 1.0,
 		"phasing": true, "desc": "While phased, immune to physical and explosive damage."},
+	# Bosses — one per biome finale. Lose 8 lives if they reach the castle.
+	"warlord": {"threat": 40.0, "interval": 1.0, "name": "Grunt Warlord", "hp": 2400.0, "speed": 1.0, "armor": 0.4,
+		"magic_resist": 0.0, "bounty": 150, "lives": 8, "scale": 2.2, "boss": true,
+		"summon_type": "grunt", "summon_count": 3, "summon_every": 6.0,
+		"desc": "Boss. Heavily armored; calls in Grunts every few seconds."},
+	"colossus": {"threat": 60.0, "interval": 1.0, "name": "Sand Colossus", "hp": 4200.0, "speed": 0.8, "armor": 0.3,
+		"magic_resist": 0.3, "bounty": 220, "lives": 8, "scale": 2.4, "boss": true,
+		"aura_radius": 4.0, "aura_reduction": 0.5,
+		"desc": "Boss. Nearby enemies take 50% less damage. Pull them apart."},
+	"wyrm": {"threat": 70.0, "interval": 1.0, "name": "Frost Wyrm", "hp": 3800.0, "speed": 1.0, "armor": 0.0,
+		"magic_resist": 0.2, "bounty": 300, "lives": 8, "scale": 2.0, "boss": true, "flying": true,
+		"stun_radius": 6.0, "stun_time": 2.5, "stun_every": 11.0,
+		"desc": "Boss. Flies, and freezes nearby towers in place every few seconds."},
+}
+
+## Active abilities: unlocked by total campaign stars, used with hotkeys 7–9.
+const ABILITY_ORDER := ["meteor", "freeze", "barricade"]
+const ABILITIES := {
+	"meteor": {"name": "Meteor Strike", "short": "Meteor", "key": "7", "cooldown": 40.0, "radius": 3.0, "damage": 260.0,
+		"damage_per_wave": 35.0, "unlock_stars": 0, "aim": true,
+		"desc": "Calls down a meteor: heavy fire damage in an area, air included."},
+	"freeze": {"name": "Time Freeze", "short": "Freeze", "key": "8", "cooldown": 60.0, "duration": 3.5, "unlock_stars": 4, "aim": false,
+		"desc": "Freezes every enemy on the map for a few seconds (bosses for half as long)."},
+	"barricade": {"name": "Barricade", "short": "Barricade", "key": "9", "cooldown": 45.0, "hp": 900.0, "duration": 10.0, "unlock_stars": 9,
+		"aim": true, "desc": "Blocks the road. Ground enemies stop and batter it until it breaks."},
 }
 
 const DIFFICULTY_ORDER := ["casual", "normal", "hard", "nightmare"]
@@ -157,8 +182,11 @@ static func build_cost(tower_id: String) -> int:
 static func effective_range(base_range: float, high_ground: bool) -> float:
 	return base_range * (HIGH_GROUND_RANGE_BONUS if high_ground else 1.0)
 
-static func wave_hp_multiplier(difficulty_id: String, wave_number: int) -> float:
-	return float(DIFFICULTIES[difficulty_id]["hp"]) * (1.0 + WAVE_HP_GROWTH * float(maxi(wave_number - 1, 0)))
+## Enemy HP multiplier for a difficulty and wave. Bosses grow at half the per-wave rate
+## (their base HP already accounts for appearing at the end of a map).
+static func wave_hp_multiplier(difficulty_id: String, wave_number: int, boss: bool = false) -> float:
+	var growth := WAVE_HP_GROWTH * (0.5 if boss else 1.0)
+	return float(DIFFICULTIES[difficulty_id]["hp"]) * (1.0 + growth * float(maxi(wave_number - 1, 0)))
 
 static func wave_clear_bonus(wave_number: int) -> int:
 	return 15 + 4 * wave_number

@@ -173,7 +173,7 @@ Tests/            Unit tests: damage math, economy, pathfinding, wave scaling
 
 ## 8. Milestones (each ends with a playable build I verify)
 
-**Status (2026-11-28):** M0 ✅, M1 ✅ (plus sound/music and the floating tower card), M2 ✅ — 6 towers × 3 tiers + 12 specializations, 10 enemy types, status effects, 12-wave Meadow campaign. M3 ✅ — 3D portraits, wave banners, enemy chips, wave progress, stacked toasts, enemy inspector, damage numbers, trails, low-lives warning, help overlay, auto-pause, camera shortcuts, animated end screen with damage chart. Meshy skipped (paid API; procedural models kept). Next: M4 (more maps, bosses, abilities, progression).
+**Status (2026-11-28):** M0 ✅, M1 ✅ (plus sound/music and the floating tower card), M2 ✅ — 6 towers × 3 tiers + 12 specializations, 10 enemy types, status effects, 12-wave Meadow campaign. M3 ✅ — 3D portraits, wave banners, enemy chips, wave progress, stacked toasts, enemy inspector, damage numbers, trails, low-lives warning, help overlay, auto-pause, camera shortcuts, animated end screen with damage chart. Meshy skipped (paid API; procedural models kept). M4 ✅ — 9-map campaign over 3 biomes (Meadows, Desert Canyon, Frozen Peaks) with unlocks and per-map stars, seeded wave generator, 3 bosses (Warlord summons, Colossus shield aura, Frost Wyrm stuns towers) with a boss health bar, abilities (Meteor 7, Time Freeze 8, Barricade 9) unlocked by stars, level select, Next Map. Next: M5 (endless, challenges, sandbox, maze mode).
 
 | # | Milestone | Done when |
 |---|---|---|

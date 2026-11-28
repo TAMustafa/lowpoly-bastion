@@ -100,6 +100,8 @@ func status() -> Array:
 		return ["Wave %d incoming…" % wave_index, false]
 	if wave_index >= total():
 		return ["Final wave!", false]
+	if break_timer <= 0.0:
+		return ["Start Wave %d  [Space]" % (wave_index + 1), true]
 	return ["Next wave in %ds  ·  +%dg early" % [ceili(break_timer), Defs.early_call_bonus(break_timer)], true]
 
 func _begin_next() -> void:

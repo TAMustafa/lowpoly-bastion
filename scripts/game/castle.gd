@@ -36,6 +36,10 @@ func _ready() -> void:
 	add_child(_label)
 	set_health(1, 1)
 
+func show_bar(on: bool) -> void:
+	_bar.visible = on
+	_label.visible = on
+
 ## Lives as the castle's health.
 func set_health(current: int, maximum: int) -> void:
 	var f := clampf(float(current) / float(maxi(maximum, 1)), 0.0, 1.0)

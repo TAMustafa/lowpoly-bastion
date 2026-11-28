@@ -2,6 +2,7 @@ extends Node
 ## Global run state (gold, lives, difficulty) and persistent progress.
 
 const Defs = preload("res://scripts/data/defs.gd")
+const Campaign = preload("res://scripts/data/campaign.gd")
 const SAVE_PATH := "user://progress.cfg"
 
 signal gold_changed(value: int)
@@ -52,6 +53,33 @@ func lose_lives(amount: int) -> void:
 	lives_changed.emit(lives)
 
 # ---------------------------------------------------------------- progress
+
+## Best stars on a map across all difficulties.
+func best_level_stars(level_id: String) -> int:
+	var best := 0
+	for d in Defs.DIFFICULTY_ORDER:
+		best = maxi(best, best_stars(level_id, d))
+	return best
+
+## Sum of each map's best stars (unlocks abilities). Max 3 per map.
+func total_stars() -> int:
+	var total := 0
+	for lvl in Campaign.LEVELS:
+		total += best_level_stars(lvl["id"])
+	return total
+
+## The first map is always open; each later map opens once the previous one is won.
+func is_unlocked(index: int) -> bool:
+	return index <= 0 or best_level_stars(Campaign.level(index - 1)["id"]) > 0
+
+func last_level() -> String:
+	return String(_progress.get_value("meta", "last_level", Campaign.level(0)["id"]))
+
+func set_last_level(level_id: String) -> void:
+	if Debug.autoplay:
+		return
+	_progress.set_value("meta", "last_level", level_id)
+	_progress.save(SAVE_PATH)
 
 func best_stars(level_id: String, diff_id: String) -> int:
 	return int(_progress.get_value(level_id, diff_id, 0))

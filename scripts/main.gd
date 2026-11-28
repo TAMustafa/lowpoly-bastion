@@ -4,7 +4,7 @@ extends Node3D
 ## Hud (2D UI) and input. World construction lives in WorldBuilder.
 
 const Defs = preload("res://scripts/data/defs.gd")
-const Level = preload("res://scripts/data/level_meadow.gd")
+const Campaign = preload("res://scripts/data/campaign.gd")
 const LevelMap = preload("res://scripts/map/level_map.gd")
 const MeshFactory = preload("res://scripts/render/mesh_factory.gd")
 const Palette = preload("res://scripts/core/palette.gd")
@@ -20,6 +20,7 @@ const WaveSpawnerScript = preload("res://scripts/game/wave_spawner.gd")
 const WorldBuilder = preload("res://scripts/game/world_builder.gd")
 const PlacementView = preload("res://scripts/game/placement_view.gd")
 const CastleScript = preload("res://scripts/game/castle.gd")
+const Abilities = preload("res://scripts/game/abilities.gd")
 const Hud = preload("res://scripts/ui/hud.gd")
 
 signal game_over(won: bool, summary: Dictionary)
@@ -28,11 +29,15 @@ enum State { MENU, PLAYING, WON, LOST }
 
 var state := State.MENU
 var map := LevelMap.new()
+## The campaign map being played (an entry of Campaign.LEVELS).
+var level: Dictionary = {}
+var level_index := -1
 var waypoints: Array[Vector3] = []
 var rig: CameraRig
 var hud: Hud
 var waves: WaveDirector
 var combat: Combat
+var abilities: Abilities
 var enemies: Array = []
 var towers := {}
 var speed := 1.0
@@ -40,6 +45,7 @@ var speed := 1.0
 var _world: Node3D
 var _view: PlacementView
 var _castle: CastleScript
+var _level_root: Node3D
 var _build_type := ""
 var _selected: TowerScript = null
 var _hover := Vector2i(-1, -1)
@@ -50,23 +56,17 @@ var _seen_enemies := {}
 var _hover_enemy: EnemyScript = null
 var _mouse := Vector2.ZERO
 var _run_time := 0.0
+var _boss: EnemyScript = null
+var _barricades: Array = []
+var _aiming := ""   ## ability being aimed ("" when not aiming)
 
 # ---------------------------------------------------------------- setup
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	if not map.load_layout(Level.LAYOUT):
-		push_error("Level failed to load")
-		return
-	waypoints = map.waypoints()
-	WorldBuilder.build(self, map)
-	_castle = CastleScript.new()
-	_castle.position = map.cell_to_world(map.end)
-	_castle.rotation.y = WorldBuilder.facing(map.path_cells[-1] - map.path_cells[-2])
-	add_child(_castle)
 	rig = CameraRig.new()
 	add_child(rig)
-	rig.bounds = map.half_extents()
+	load_level(Campaign.index_of(Game.last_level()))
 	_world = Node3D.new()
 	_world.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(_world)
@@ -74,6 +74,10 @@ func _ready() -> void:
 	combat.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(combat)
 	combat.setup(_world, enemies, towers, rig)
+	abilities = Abilities.new()
+	abilities.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(abilities)
+	abilities.setup(combat, _world, _barricades, rig)
 	_view = PlacementView.new()
 	add_child(_view)
 	hud = Hud.new()
@@ -90,6 +94,31 @@ func _exit_tree() -> void:
 	EnemyScript.clear_cache()
 	CastleScript.clear_cache()
 
+## Builds the given campaign map (terrain, biome, castle). Safe to call again to switch maps.
+func load_level(index: int) -> void:
+	index = clampi(index, 0, Campaign.count() - 1)
+	if index == level_index:
+		return
+	level_index = index
+	level = Campaign.level(index)
+	if _level_root:
+		_level_root.free()
+	map = LevelMap.new()
+	if not map.load_layout(level["layout"]):
+		push_error("Map %s failed to load" % level["id"])
+		return
+	waypoints = map.waypoints()
+	_level_root = Node3D.new()
+	add_child(_level_root)
+	move_child(_level_root, 0)
+	WorldBuilder.build(_level_root, map, level["biome"])
+	_castle = CastleScript.new()
+	_castle.position = map.cell_to_world(map.end)
+	_castle.rotation.y = WorldBuilder.facing(map.path_cells[-1] - map.path_cells[-2])
+	_level_root.add_child(_castle)
+	_castle.show_bar(state == State.PLAYING)
+	rig.bounds = map.half_extents()
+
 func _connect_hud() -> void:
 	hud.build_selected.connect(_toggle_build)
 	hud.next_wave_pressed.connect(request_next_wave)
@@ -99,6 +128,9 @@ func _connect_hud() -> void:
 	hud.restart_pressed.connect(func(): start_game(Game.difficulty_id))
 	hud.menu_pressed.connect(_show_menu)
 	hud.difficulty_chosen.connect(start_game)
+	hud.level_chosen.connect(preview_level)
+	hud.ability_pressed.connect(use_ability)
+	hud.next_level_pressed.connect(func(): start_level(level_index + 1, Game.difficulty_id))
 	hud.help_pressed.connect(_show_help)
 	hud.give_up_pressed.connect(func(): end_run(false))
 	hud.card.upgrade_pressed.connect(func(): try_upgrade(_selected))
@@ -122,11 +154,9 @@ func _show_menu() -> void:
 	state = State.MENU
 	Audio.set_battle(false)
 	set_speed(1.0)
-	var best := {}
-	for id in Defs.DIFFICULTY_ORDER:
-		best[id] = Game.best_stars(Level.ID, id)
 	rig.auto_orbit = true
-	hud.show_menu(best, "%s  ·  %d waves  ·  choose a difficulty" % [Level.NAME, Level.WAVES.size()])
+	_castle.show_bar(false)
+	hud.show_menu(_campaign_info())
 
 func _clear_run() -> void:
 	for c in _world.get_children():
@@ -135,15 +165,43 @@ func _clear_run() -> void:
 	towers.clear()
 	combat.reset()
 	_seen_enemies.clear()
+	_boss = null
+	_barricades.clear()
+	_aiming = ""
+	if abilities:
+		abilities.reset()
 	select_tower(null)
 	_set_build_type("")
+
+## Level-select data for the HUD: one entry per map.
+func _campaign_info() -> Array:
+	var out := []
+	for i in Campaign.count():
+		var lvl := Campaign.level(i)
+		var per := {}
+		for d in Defs.DIFFICULTY_ORDER:
+			per[d] = Game.best_stars(lvl["id"], d)
+		out.append({"index": i, "id": lvl["id"], "name": lvl["name"], "biome": lvl["biome"],
+			"waves": Campaign.waves(lvl).size(), "boss": Campaign.boss_of(lvl), "unlocked": Game.is_unlocked(i),
+			"best": Game.best_level_stars(lvl["id"]), "per_difficulty": per})
+	return out
+
+## Picks a map from the level select (shows it behind the menu).
+func preview_level(index: int) -> void:
+	load_level(index)
+	Game.set_last_level(level["id"])
+
+func start_level(index: int, difficulty_id: String) -> void:
+	load_level(index)
+	Game.set_last_level(level["id"])
+	start_game(difficulty_id)
 
 func start_game(difficulty_id: String) -> void:
 	_set_paused(false)
 	_clear_run()
 	Game.difficulty_id = difficulty_id
-	Game.reset_run(Level.START_GOLD)
-	waves = WaveDirector.new(Level.WAVES)
+	Game.reset_run(int(level["start_gold"]))
+	waves = WaveDirector.new(Campaign.waves(level))
 	waves.spawn_requested.connect(_spawn_enemy)
 	waves.wave_started.connect(_on_wave_started)
 	waves.wave_cleared.connect(_on_wave_cleared)
@@ -157,9 +215,10 @@ func start_game(difficulty_id: String) -> void:
 	set_speed(1.0)
 	hud.show_game()
 	hud.set_wave(0, waves.total())
+	_castle.show_bar(true)
 	_on_lives_changed(Game.lives)
 	_on_gold_changed(Game.gold)
-	hud.banner(Level.NAME, "Build towers, then press Space to start the first wave", Palette.GOLD)
+	hud.banner(level["name"], "Build towers, then press Space to start the first wave", Palette.GOLD)
 
 func request_next_wave() -> void:
 	if state != State.PLAYING or not waves.can_call_next():
@@ -172,8 +231,9 @@ func request_next_wave() -> void:
 
 func _on_wave_started(number: int) -> void:
 	Audio.play("wave_start")
+	abilities.wave = number
 	var fresh := []
-	for id in WaveSpawnerScript.summary(Level.WAVES[number - 1]):
+	for id in WaveSpawnerScript.summary(waves.waves[number - 1]):
 		if not _seen_enemies.has(id):
 			fresh.append(Defs.ENEMIES[id]["name"])
 	var sub := "Final wave!" if number == waves.total() else ("New: " + ", ".join(fresh) if not fresh.is_empty() else "")
@@ -226,16 +286,17 @@ func _end(won: bool) -> void:
 	_refresh_hints()
 	var stars := Defs.stars_for(Game.lives, Game.lives_start) if won else 0
 	if won:
-		Game.record_stars(Level.ID, Game.difficulty_id, stars)
+		Game.record_stars(level["id"], Game.difficulty_id, stars)
 	var n := waves.wave_index
 	var lines := [
-		"%s  ·  %s" % [Level.NAME, Game.difficulty()["name"]],
+		"%s  ·  %s" % [level["name"], Game.difficulty()["name"]],
 		"Waves survived: %d / %d" % [n if won else maxi(n - 1, 0), waves.total()],
 		"Lives left: %d / %d" % [Game.lives, Game.lives_start],
 		"Enemies defeated: %d   ·   Leaked: %d" % [_stats["kills"], _stats["leaked"]],
 		"Gold earned: %d   ·   Time: %d:%02d" % [Game.gold_earned, int(_run_time) / 60, int(_run_time) % 60],
 	]
-	hud.show_end(won, stars, "\n".join(lines), _damage_chart(5))
+	var has_next := level_index + 1 < Campaign.count() and Game.is_unlocked(level_index + 1)
+	hud.show_end(won, stars, "\n".join(lines), _damage_chart(5), has_next)
 	game_over.emit(won, {"wave": n, "kills": _stats["kills"], "leaked": _stats["leaked"], "stars": stars, "leaked_types": _stats["leaked_types"]})
 
 ## Top towers by damage dealt, for the end screen.
@@ -270,20 +331,53 @@ func _set_paused(on: bool) -> void:
 func _spawn_enemy(type_id: String, wave: int) -> EnemyScript:
 	var e := EnemyScript.new()
 	var def: Dictionary = Defs.ENEMIES[type_id]
-	e.setup(type_id, def, Defs.wave_hp_multiplier(Game.difficulty_id, wave),
+	e.setup(type_id, def, Defs.wave_hp_multiplier(Game.difficulty_id, wave, def.get("boss", false)),
 		float(Game.difficulty()["speed"]), waypoints, MeshFactory.enemy(type_id))
 	e.wave = wave
 	e.allies = enemies
 	e.died.connect(_on_enemy_died)
 	e.leaked.connect(_on_enemy_leaked)
 	e.healed_allies.connect(combat.on_enemy_healed)
+	e.blockers = _barricades
 	enemies.append(e)
 	_world.add_child(e)
-	if not _seen_enemies.has(type_id):
+	if e.is_boss:
+		_on_boss_arrived(e)
+	elif not _seen_enemies.has(type_id):
 		_seen_enemies[type_id] = true
 		if wave > 1 or type_id != "grunt":
 			hud.toast_enemy(type_id, "New enemy: %s. %s" % [def["name"], def["desc"]], Palette.enemy_color(type_id).lightened(0.4))
 	return e
+
+func _on_boss_arrived(boss: EnemyScript) -> void:
+	_boss = boss
+	_seen_enemies[boss.type_id] = true
+	boss.summon_requested.connect(_on_boss_summon)
+	boss.stun_requested.connect(_on_boss_stun)
+	hud.banner("BOSS: %s" % boss.def["name"], boss.def["desc"], Color(1.0, 0.4, 0.35))
+	rig.add_shake(0.6)
+	Audio.play("wave_start", 0.7)
+
+func _on_boss_summon(boss: EnemyScript, type_id: String, count: int) -> void:
+	if state != State.PLAYING:
+		return
+	waves.add_units(boss.wave, count)
+	for i in count:
+		_spawn_enemy(type_id, boss.wave).place_like(boss, -0.6 * (i + 1))
+	Effects.shockwave(_world, boss.global_position, 2.2, Color(1.0, 0.35, 0.3, 0.7))
+	Audio.play("pop", 0.6)
+
+func _on_boss_stun(boss: EnemyScript, radius: float, duration: float) -> void:
+	var hit := 0
+	for t in towers.values():
+		var d := Vector2(t.global_position.x - boss.global_position.x, t.global_position.z - boss.global_position.z).length()
+		if d <= radius:
+			t.stun(duration)
+			hit += 1
+	Effects.frost_pulse(_world, boss.global_position, radius, true)
+	Audio.play("frost", 0.7)
+	if hit > 0:
+		hud.toast("%d tower%s frozen by the %s!" % [hit, "" if hit == 1 else "s", boss.def["name"]], Color(0.7, 0.9, 1.0))
 
 func _on_enemy_died(e: EnemyScript) -> void:
 	enemies.erase(e)
@@ -414,7 +508,50 @@ func _refresh_hints() -> void:
 		var c: int = t.next_cost()
 		t.set_upgrade_hint(state == State.PLAYING and c > 0 and Game.gold >= c)
 
+## Ability button / hotkey: instant abilities fire at once, aimed ones enter aim mode.
+func use_ability(id: String) -> void:
+	if state != State.PLAYING:
+		return
+	if not abilities.is_unlocked(id):
+		_deny("Unlocks at %d campaign stars" % Defs.ABILITIES[id]["unlock_stars"])
+		return
+	if not abilities.is_ready(id):
+		_deny("%s recharging: %ds" % [Defs.ABILITIES[id]["name"], ceili(abilities.remaining(id))])
+		return
+	if not Defs.ABILITIES[id]["aim"]:
+		abilities.cast(id)
+		hud.toast(Defs.ABILITIES[id]["name"] + "!", Color(0.7, 0.9, 1.0))
+		return
+	_set_build_type("")
+	select_tower(null)
+	_aiming = "" if _aiming == id else id
+	_update_cursor()
+
+## Where an aimed ability would land, and whether that spot is allowed.
+func _aim_target() -> Array:
+	var c := _hover
+	if not map.in_bounds(c):
+		return [Vector3.ZERO, false]
+	var pos := map.cell_to_world(c)
+	if _aiming == "barricade":
+		var ok := map.char_at(c) == "P"
+		for b in _barricades:
+			if is_instance_valid(b) and b.global_position.distance_to(pos) < 1.0:
+				ok = false
+		return [pos, ok]
+	return [pos, true]
+
+func _cast_aimed() -> void:
+	var t := _aim_target()
+	if not t[1]:
+		_deny("Barricades go on the road" if _aiming == "barricade" else "Can't target there")
+		return
+	if abilities.cast(_aiming, t[0]):
+		_aiming = ""
+		_update_cursor()
+
 func _toggle_build(type_id: String) -> void:
+	_aiming = ""
 	_set_build_type("" if _build_type == type_id else type_id)
 
 func _set_build_type(type_id: String) -> void:
@@ -433,6 +570,14 @@ func _set_build_type(type_id: String) -> void:
 func _update_cursor() -> void:
 	var on_map := map.in_bounds(_hover)
 	var ground := map.cell_to_world(_hover) + Vector3(0, map.ground_height(_hover), 0)
+	if _aiming != "" and on_map:
+		var t := _aim_target()
+		var r: float = Defs.ABILITIES[_aiming].get("radius", 1.0)
+		_view.show_aim(t[0], r, t[1])
+		_view.hide_ghost()
+		_view.hide_tile()
+		return
+	_view.hide_aim()
 	if _build_type != "" and on_map:
 		var ok := map.is_buildable(_hover) and not towers.has(_hover)
 		var r := Defs.effective_range(float(Defs.TOWERS[_build_type]["tiers"][0]["range"]), map.is_high(_hover))
@@ -479,6 +624,11 @@ func _on_gold_changed(v: int) -> void:
 
 func _process(_delta: float) -> void:
 	_update_inspector()
+	if state == State.PLAYING:
+		hud.set_abilities(abilities.states())
+	if _boss != null and (not is_instance_valid(_boss) or _boss.dead):
+		_boss = null
+	hud.set_boss(_boss.def["name"] if _boss else "", _boss.hp if _boss else 0.0, _boss.max_hp if _boss else 1.0)
 	if _selected == null or not is_instance_valid(_selected):
 		return
 	var anchor: Vector3 = _selected.global_position + Vector3(0, 1.6, 0)
@@ -572,6 +722,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.pressed:
 				_right_press = mb.position
 			elif mb.position.distance_to(_right_press) < 6.0:
+				_aiming = ""
 				_set_build_type("")
 				select_tower(null)
 
@@ -589,6 +740,9 @@ func _update_hover(mouse: Vector2) -> void:
 	_update_cursor()
 
 func _left_click(keep_building: bool) -> void:
+	if _aiming != "":
+		_cast_aimed()
+		return
 	if _build_type == "":
 		select_tower(towers.get(_hover, null))
 		return
@@ -608,7 +762,8 @@ func _handle_key(k: InputEventKey) -> void:
 				return
 			if get_tree().paused:
 				_set_paused(false)
-			elif _build_type != "" or _selected != null:
+			elif _aiming != "" or _build_type != "" or _selected != null:
+				_aiming = ""
 				_set_build_type("")
 				select_tower(null)
 			else:
@@ -616,6 +771,10 @@ func _handle_key(k: InputEventKey) -> void:
 		KEY_P:
 			_set_paused(not get_tree().paused)
 	if state != State.PLAYING or get_tree().paused:
+		return
+	var ability := k.keycode - KEY_7
+	if ability >= 0 and ability < Defs.ABILITY_ORDER.size():
+		use_ability(Defs.ABILITY_ORDER[ability])
 		return
 	var slot := k.keycode - KEY_1
 	if slot >= 0 and slot < Defs.TOWER_ORDER.size():

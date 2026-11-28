@@ -37,7 +37,40 @@ const ENEMY_COLORS := {
 	"healer": Color(0.35, 0.75, 0.5), "splitter": Color(0.85, 0.35, 0.7),
 	"flyer": Color(0.42, 0.3, 0.55), "burrower": Color(0.55, 0.4, 0.3),
 	"ghost": Color(0.85, 0.9, 0.98),
+	"warlord": Color(0.82, 0.25, 0.22), "colossus": Color(0.86, 0.66, 0.42), "wyrm": Color(0.55, 0.78, 0.95),
 }
+
+## Per-biome colors for terrain, props and sky. Keys used by MeshFactory.terrain and WorldBuilder.
+const BIOMES := {
+	"meadow": {
+		"grass_a": GRASS_A, "grass_b": GRASS_B, "grass_dark": GRASS_DARK, "high": HIGH_TOP, "path": PATH,
+		"dirt": DIRT, "dirt_dark": DIRT_DARK, "water": WATER, "rock": ROCK, "rock_dark": ROCK_DARK,
+		"leaf": [LEAF_A, LEAF_B, LEAF_C], "trunk": TRUNK, "prop": "tree",
+		"sky_top": Color(0.36, 0.6, 0.9), "sky_horizon": Color(0.75, 0.86, 0.95), "ocean": OCEAN,
+		"fog": Color(0.72, 0.84, 0.95), "sun": Color(1.0, 0.95, 0.86),
+	},
+	"desert": {
+		"grass_a": Color(0.93, 0.79, 0.52), "grass_b": Color(0.9, 0.75, 0.48), "grass_dark": Color(0.76, 0.6, 0.38),
+		"high": Color(0.84, 0.52, 0.34), "path": Color(0.74, 0.55, 0.4), "dirt": Color(0.72, 0.46, 0.3),
+		"dirt_dark": Color(0.56, 0.34, 0.23), "water": Color(0.22, 0.76, 0.78), "rock": Color(0.78, 0.47, 0.33),
+		"rock_dark": Color(0.62, 0.36, 0.26), "leaf": [Color(0.36, 0.62, 0.32), Color(0.3, 0.55, 0.3), Color(0.42, 0.66, 0.36)],
+		"trunk": Color(0.55, 0.42, 0.3), "prop": "cactus",
+		"sky_top": Color(0.42, 0.62, 0.88), "sky_horizon": Color(0.98, 0.86, 0.7), "ocean": Color(0.22, 0.58, 0.72),
+		"fog": Color(0.97, 0.87, 0.72), "sun": Color(1.0, 0.9, 0.75),
+	},
+	"frozen": {
+		"grass_a": Color(0.93, 0.96, 0.99), "grass_b": Color(0.87, 0.91, 0.96), "grass_dark": Color(0.7, 0.78, 0.86),
+		"high": Color(0.98, 0.99, 1.0), "path": Color(0.5, 0.58, 0.7), "dirt": Color(0.55, 0.62, 0.72),
+		"dirt_dark": Color(0.4, 0.46, 0.56), "water": Color(0.6, 0.84, 0.96), "rock": Color(0.62, 0.67, 0.74),
+		"rock_dark": Color(0.48, 0.53, 0.6), "leaf": [Color(0.18, 0.4, 0.34), Color(0.15, 0.35, 0.3), Color(0.22, 0.45, 0.38)],
+		"trunk": Color(0.4, 0.3, 0.26), "prop": "pine",
+		"sky_top": Color(0.52, 0.66, 0.86), "sky_horizon": Color(0.88, 0.92, 0.98), "ocean": Color(0.3, 0.46, 0.62),
+		"fog": Color(0.86, 0.91, 0.97), "sun": Color(0.92, 0.95, 1.0),
+	},
+}
+
+static func biome(id: String) -> Dictionary:
+	return BIOMES.get(id, BIOMES["meadow"])
 
 static func enemy_color(type_id: String) -> Color:
 	return ENEMY_COLORS.get(type_id, GRUNT)

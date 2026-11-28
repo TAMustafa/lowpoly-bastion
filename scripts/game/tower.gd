@@ -34,6 +34,8 @@ var _beam_time := 0.0
 var _beam: MeshInstance3D
 var _flames: CPUParticles3D
 var _patch_cd := 0.0
+var _stun_t := 0.0
+static var _stun_overlay: StandardMaterial3D
 
 func setup(p_type: String, p_cell: Vector2i, p_high: bool, p_combat, phase: int) -> void:
 	type_id = p_type
@@ -162,7 +164,29 @@ func _process(delta: float) -> void:
 		_marker.position.y = _head.position.y + 1.6 + sin(_bob) * 0.15
 		_marker.rotation.y += delta * 2.0
 
+## Frozen in place by the Frost Wyrm: no attacks for `duration` seconds.
+func stun(duration: float) -> void:
+	if _stun_overlay == null:
+		_stun_overlay = StandardMaterial3D.new()
+		_stun_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_stun_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_stun_overlay.albedo_color = Color(0.7, 0.9, 1.0, 0.6)
+	_stun_t = maxf(_stun_t, duration)
+	_base.material_overlay = _stun_overlay
+	_head_mesh.material_overlay = _stun_overlay
+	_set_flames(false)
+	_drop_beam()
+
+func is_stunned() -> bool:
+	return _stun_t > 0.0
+
 func _physics_process(delta: float) -> void:
+	if _stun_t > 0.0:
+		_stun_t -= delta
+		if _stun_t <= 0.0:
+			_base.material_overlay = null
+			_head_mesh.material_overlay = null
+		return
 	_cooldown -= delta
 	match attack():
 		"income":

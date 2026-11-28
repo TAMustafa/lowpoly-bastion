@@ -3,13 +3,15 @@ extends SceneTree
 
 const Damage = preload("res://scripts/core/damage.gd")
 const Defs = preload("res://scripts/data/defs.gd")
-const Level = preload("res://scripts/data/level_meadow.gd")
+const Campaign = preload("res://scripts/data/campaign.gd")
+const WaveGenerator = preload("res://scripts/game/wave_generator.gd")
 const LevelMap = preload("res://scripts/map/level_map.gd")
 const WaveSpawner = preload("res://scripts/game/wave_spawner.gd")
 const Targeting = preload("res://scripts/game/targeting.gd")
 const WaveDirector = preload("res://scripts/game/wave_director.gd")
 const StatusEffects = preload("res://scripts/core/status_effects.gd")
 const MeshFactory = preload("res://scripts/render/mesh_factory.gd")
+const Palette = preload("res://scripts/core/palette.gd")
 
 class FakeEnemy extends RefCounted:
 	var global_position := Vector3.ZERO
@@ -36,6 +38,7 @@ func _init() -> void:
 	_test_status_effects()
 	_test_tower_data()
 	_test_meshes()
+	_test_campaign()
 	print("\n%d passed, %d failed" % [passed, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -68,7 +71,7 @@ func _test_damage() -> void:
 
 func _test_map() -> void:
 	var m := LevelMap.new()
-	check(m.load_layout(Level.LAYOUT), "meadow layout parses and has a full path")
+	check(m.load_layout(Campaign.level(0)["layout"]), "meadow layout parses and has a full path")
 	check(m.path_cells[0] == m.start and m.path_cells[-1] == m.end, "path runs from S to E")
 	check(m.path_cells.size() > 40, "path is long enough (%d tiles)" % m.path_cells.size())
 	check(m.waypoints().size() == m.path_cells.size() + 2, "waypoints include entry and exit points")
@@ -95,9 +98,10 @@ func _test_spawner() -> void:
 	var big := WaveSpawner.new()
 	big.start([{"type": "grunt", "count": 4, "interval": 0.1}])
 	check(big.update(1.0).size() == 4, "large timestep spawns all due units")
-	for w in Level.WAVES:
-		for g in w:
-			check(Defs.ENEMIES.has(g["type"]), "wave enemy type exists: %s" % g["type"])
+	for lvl in Campaign.LEVELS:
+		for w in Campaign.waves(lvl):
+			for g in w:
+				check(Defs.ENEMIES.has(g["type"]), "%s: wave enemy type exists: %s" % [lvl["id"], g["type"]])
 
 func _test_targeting() -> void:
 	var a := FakeEnemy.new(Vector3(1, 0, 0), 10.0, 50.0)
@@ -203,11 +207,12 @@ func _test_tower_data() -> void:
 		check(d["specs"].size() == 2, "%s has two specializations" % id)
 		for tier in d["tiers"]:
 			check(tier.has("cost") and tier.has("range") and tier.has("rate"), "%s tiers have cost/range/rate" % id)
-	check(Defs.ENEMIES.size() == 10, "ten enemy types")
+	check(Defs.ENEMIES.size() == 13, "ten enemy types plus three bosses")
 	var seen := {}
-	for w in Level.WAVES:
-		for g in w:
-			seen[g["type"]] = true
+	for lvl in Campaign.LEVELS:
+		for w in Campaign.waves(lvl):
+			for g in w:
+				seen[g["type"]] = true
 	check(seen.size() == Defs.ENEMIES.size(), "every enemy type appears in the campaign waves")
 	for id in Defs.ENEMIES:
 		if Defs.ENEMIES[id].has("split_type"):
@@ -227,3 +232,44 @@ func _test_meshes() -> void:
 	for kind in ["bolt", "shell", "orb"]:
 		check(MeshFactory.projectile(kind).get_surface_count() == 1, "%s projectile mesh builds" % kind)
 	MeshFactory.clear_cache()
+
+func _test_campaign() -> void:
+	check(Campaign.count() == 9, "nine campaign maps")
+	var ids := {}
+	for lvl in Campaign.LEVELS:
+		ids[lvl["id"]] = true
+		var m := LevelMap.new()
+		check(m.load_layout(lvl["layout"]), "%s: layout loads with a full road" % lvl["id"])
+		check(m.path_cells.size() >= 30, "%s: road has %d tiles" % [lvl["id"], m.path_cells.size()])
+		var buildable := 0
+		for y in m.height:
+			for x in m.width:
+				if m.is_buildable(Vector2i(x, y)):
+					buildable += 1
+		check(buildable >= 120, "%s: %d buildable tiles" % [lvl["id"], buildable])
+		check(Palette.BIOMES.has(lvl["biome"]), "%s: known biome" % lvl["id"])
+		var w := Campaign.waves(lvl)
+		check(w.size() >= 12, "%s: %d waves" % [lvl["id"], w.size()])
+		var boss := Campaign.boss_of(lvl)
+		if boss != "":
+			var last_types := []
+			for g in w[-1]:
+				last_types.append(g["type"])
+			check(last_types.has(boss), "%s: boss %s in the final wave" % [lvl["id"], boss])
+	check(ids.size() == Campaign.count(), "map ids are unique")
+	var lvl2 := Campaign.level(1)
+	var a := WaveGenerator.generate(lvl2["id"], lvl2["gen"])
+	var b := WaveGenerator.generate(lvl2["id"], lvl2["gen"])
+	check(a == b, "wave generation is deterministic")
+	check(WaveGenerator.threat(a[-1]) > 4.0 * WaveGenerator.threat(a[0]), "waves get harder (%.0f -> %.0f)" % [WaveGenerator.threat(a[0]), WaveGenerator.threat(a[-1])])
+	var bosses := 0
+	for id in Defs.ENEMIES:
+		if Defs.ENEMIES[id].get("boss", false):
+			bosses += 1
+			check(MeshFactory.enemy(id).get_surface_count() == 1, "%s boss mesh builds" % id)
+	check(bosses == 3, "three bosses")
+	var last := -1
+	for id in Defs.ABILITY_ORDER:
+		var need := int(Defs.ABILITIES[id]["unlock_stars"])
+		check(need >= last and need <= Campaign.count() * 3, "%s unlocks at %d stars" % [id, need])
+		last = need

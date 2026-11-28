@@ -122,60 +122,74 @@ static func _cached(key: String, fn: Callable) -> ArrayMesh:
 
 # ---------------------------------------------------------------- terrain
 
-static func terrain(map: LevelMap) -> ArrayMesh:
+static func terrain(map: LevelMap, biome: Dictionary) -> ArrayMesh:
 	var b := builder()
 	var ext := map.half_extents()
 	var t := LevelMap.TILE
 	# Island body: dirt slab with a rocky underside.
-	b.add(box(ext.x * 2.0 + 0.6, 1.6, ext.y * 2.0 + 0.6), xf(Vector3(0, -1.1, 0)), P.DIRT, 0.0, 0.06)
-	b.add(box(ext.x * 2.0 - 1.0, 1.4, ext.y * 2.0 - 1.0), xf(Vector3(0, -2.4, 0)), P.DIRT_DARK, 0.5, 0.08)
-	b.add(box(ext.x * 2.0 + 0.6, 0.3, ext.y * 2.0 + 0.6), xf(Vector3(0, -0.4, 0)), P.GRASS_DARK, 0.0, 0.0)
+	b.add(box(ext.x * 2.0 + 0.6, 1.6, ext.y * 2.0 + 0.6), xf(Vector3(0, -1.1, 0)), biome["dirt"], 0.0, 0.06)
+	b.add(box(ext.x * 2.0 - 1.0, 1.4, ext.y * 2.0 - 1.0), xf(Vector3(0, -2.4, 0)), biome["dirt_dark"], 0.5, 0.08)
+	b.add(box(ext.x * 2.0 + 0.6, 0.3, ext.y * 2.0 + 0.6), xf(Vector3(0, -0.4, 0)), biome["grass_dark"], 0.0, 0.0)
 	for y in map.height:
 		for x in map.width:
 			var c := Vector2i(x, y)
 			var p := map.cell_to_world(c)
 			var ch := map.char_at(c)
-			var checker := (x + y) % 2 == 0
 			match ch:
 				"P", "S", "E":
-					b.add(box(t, 0.3, t), xf(p + Vector3(0, -0.23, 0)), P.PATH, 0.0, 0.04)
+					b.add(box(t, 0.3, t), xf(p + Vector3(0, -0.23, 0)), biome["path"], 0.0, 0.04)
 				"W":
-					b.add(box(t, 0.2, t), xf(p + Vector3(0, -0.42, 0)), P.WATER, 0.0, 0.03)
+					b.add(box(t, 0.2, t), xf(p + Vector3(0, -0.42, 0)), biome["water"], 0.0, 0.03)
 				"H":
-					b.add(box(t - 0.08, 1.0, t - 0.08), xf(p + Vector3(0, 0.0, 0)), P.HIGH_TOP, 0.0, 0.05)
-					b.add(box(t - 0.02, 0.6, t - 0.02), xf(p + Vector3(0, -0.4, 0)), P.DIRT, 0.0, 0.05)
+					b.add(box(t - 0.08, 1.0, t - 0.08), xf(p), biome["high"], 0.0, 0.05)
+					b.add(box(t - 0.02, 0.6, t - 0.02), xf(p + Vector3(0, -0.4, 0)), biome["dirt"], 0.0, 0.05)
 				_:
-					var col := P.GRASS_A if checker else P.GRASS_B
+					var col: Color = biome["grass_a"] if (x + y) % 2 == 0 else biome["grass_b"]
 					b.add(box(t - 0.08, 0.4, t - 0.08), xf(p + Vector3(0, -0.2, 0)), col, 0.0, 0.04)
 			if ch == "T":
-				_add_trees(b, p, x * 31 + y * 17)
+				_add_props(b, p, x * 31 + y * 17, biome)
 			elif ch == "R":
-				_add_rock(b, p, x * 13 + y * 7)
+				_add_rock(b, p, x * 13 + y * 7, biome)
 	return b.commit()
 
-static func _add_trees(b: Builder, p: Vector3, seed_val: int) -> void:
+static func _add_props(b: Builder, p: Vector3, seed_val: int, biome: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val
-	var n := rng.randi_range(1, 2)
-	for i in n:
-		var off := Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5))
+	var leaves: Array = biome["leaf"]
+	for i in rng.randi_range(1, 2):
+		var base := p + Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5))
 		var s := rng.randf_range(0.8, 1.25)
-		var base := p + off
-		b.add(cyl(0.12 * s, 0.18 * s, 0.7 * s), xf(base + Vector3(0, 0.35 * s, 0)), P.TRUNK)
-		var leaf: Color = [P.LEAF_A, P.LEAF_B, P.LEAF_C][rng.randi_range(0, 2)]
-		b.add(cyl(0.0, 0.75 * s, 1.0 * s, 7), xf(base + Vector3(0, 1.1 * s, 0), Vector3(0, rng.randf() * PI, 0)), leaf, 0.08)
-		b.add(cyl(0.0, 0.58 * s, 0.85 * s, 7), xf(base + Vector3(0, 1.6 * s, 0), Vector3(0, rng.randf() * PI, 0)), leaf.lightened(0.08), 0.06)
-		b.add(cyl(0.0, 0.38 * s, 0.6 * s, 6), xf(base + Vector3(0, 2.05 * s, 0)), leaf.lightened(0.15), 0.04)
+		var leaf: Color = leaves[rng.randi_range(0, leaves.size() - 1)]
+		match biome["prop"]:
+			"cactus":
+				b.add(cyl(0.2 * s, 0.24 * s, 1.5 * s, 7), xf(base + Vector3(0, 0.75 * s, 0)), leaf, 0.03)
+				b.add(ball(0.2 * s, 7, 3), xf(base + Vector3(0, 1.5 * s, 0)), leaf.lightened(0.08))
+				var side := 1.0 if rng.randf() < 0.5 else -1.0
+				b.add(cyl(0.12 * s, 0.12 * s, 0.4 * s, 6), xf(base + Vector3(side * 0.28 * s, 0.75 * s, 0), Vector3(0, 0, PI * 0.5)), leaf)
+				b.add(cyl(0.12 * s, 0.12 * s, 0.55 * s, 6), xf(base + Vector3(side * 0.42 * s, 1.0 * s, 0)), leaf)
+				b.add(ball(0.12 * s, 6, 3), xf(base + Vector3(side * 0.42 * s, 1.28 * s, 0)), Color(0.95, 0.5, 0.6))
+			"pine":
+				b.add(cyl(0.1 * s, 0.15 * s, 0.5 * s), xf(base + Vector3(0, 0.25 * s, 0)), biome["trunk"])
+				for k in 3:
+					var r := (0.75 - 0.18 * k) * s
+					var y := (0.75 + 0.5 * k) * s
+					b.add(cyl(0.0, r, 0.8 * s, 7), xf(base + Vector3(0, y, 0), Vector3(0, rng.randf() * PI, 0)), leaf, 0.05)
+					b.add(cyl(0.0, r * 0.55, 0.35 * s, 7), xf(base + Vector3(0, y + 0.25 * s, 0)), Color(0.95, 0.97, 1.0), 0.02)
+			_:
+				b.add(cyl(0.12 * s, 0.18 * s, 0.7 * s), xf(base + Vector3(0, 0.35 * s, 0)), biome["trunk"])
+				b.add(cyl(0.0, 0.75 * s, 1.0 * s, 7), xf(base + Vector3(0, 1.1 * s, 0), Vector3(0, rng.randf() * PI, 0)), leaf, 0.08)
+				b.add(cyl(0.0, 0.58 * s, 0.85 * s, 7), xf(base + Vector3(0, 1.6 * s, 0), Vector3(0, rng.randf() * PI, 0)), leaf.lightened(0.08), 0.06)
+				b.add(cyl(0.0, 0.38 * s, 0.6 * s, 6), xf(base + Vector3(0, 2.05 * s, 0)), leaf.lightened(0.15), 0.04)
 
-static func _add_rock(b: Builder, p: Vector3, seed_val: int) -> void:
+static func _add_rock(b: Builder, p: Vector3, seed_val: int, biome: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val
-	b.add(ball(0.6, 6, 3), xf(p + Vector3(0, 0.25, 0), Vector3(0, rng.randf() * TAU, 0), Vector3(1.2, 0.8, 1.0)), P.ROCK, 0.25, 0.08)
-	b.add(ball(0.35, 5, 3), xf(p + Vector3(0.55, 0.12, 0.3), Vector3(0, rng.randf() * TAU, 0)), P.ROCK_DARK, 0.15, 0.08)
+	b.add(ball(0.6, 6, 3), xf(p + Vector3(0, 0.25, 0), Vector3(0, rng.randf() * TAU, 0), Vector3(1.2, 0.8, 1.0)), biome["rock"], 0.25, 0.08)
+	b.add(ball(0.35, 5, 3), xf(p + Vector3(0.55, 0.12, 0.3), Vector3(0, rng.randf() * TAU, 0)), biome["rock_dark"], 0.15, 0.08)
 
-static func ocean() -> ArrayMesh:
+static func ocean(color: Color) -> ArrayMesh:
 	var b := builder()
-	b.add(box(400, 0.2, 400), xf(Vector3(0, -2.2, 0)), P.OCEAN, 0.0, 0.0)
+	b.add(box(400, 0.2, 400), xf(Vector3(0, -2.2, 0)), color, 0.0, 0.0)
 	return b.commit()
 
 static func spawn_gate() -> ArrayMesh:
@@ -439,6 +453,39 @@ static func enemy(type_id: String) -> ArrayMesh:
 					for k in 3:
 						b.add(cyl(0.0, 0.04, 0.22, 3), xf(Vector3(sx * 0.32 + sx * 0.04 * k, 0.18, 0.4), Vector3(PI * 0.5, 0, 0)), P.WHITE)
 				_eyes(b, 0.62, 0.48, 0.12, 0.05)
+			"warlord":
+				b.add(ball(0.5, 7, 4), xf(Vector3(0, 0.7, 0), Vector3.ZERO, Vector3(1.1, 1.1, 1.0)), col, 0.04)
+				b.add(box(1.0, 0.5, 0.8), xf(Vector3(0, 0.95, 0)), P.STONE_DARK)
+				b.add(ball(0.3, 7, 3), xf(Vector3(0, 1.35, 0.08)), col.lightened(0.1))
+				for k in 5:
+					var a := TAU * k / 5.0
+					b.add(cyl(0.0, 0.07, 0.25, 4), xf(Vector3(cos(a) * 0.22, 1.68, 0.08 + sin(a) * 0.22)), P.GOLD, 0.0, 0.0)
+				b.add(cyl(0.24, 0.24, 0.08, 10), xf(Vector3(0, 1.58, 0.08)), P.GOLD)
+				b.add(box(0.1, 1.3, 0.05), xf(Vector3(0.65, 0.9, 0.25), Vector3(0.3, 0, 0)), P.WHITE)
+				b.add(box(0.35, 0.08, 0.1), xf(Vector3(0.65, 0.35, 0.1)), P.GOLD)
+				_eyes(b, 1.4, 0.36, 0.11, 0.09)
+				_feet(b, col, 0.25, 0.25, 0.35)
+			"colossus":
+				b.add(box(1.1, 0.9, 0.8), xf(Vector3(0, 1.05, 0)), col, 0.06)
+				b.add(box(0.8, 0.5, 0.6), xf(Vector3(0, 0.45, 0)), col.darkened(0.15), 0.05)
+				b.add(box(0.55, 0.5, 0.5), xf(Vector3(0, 1.75, 0.05)), col.lightened(0.08), 0.04)
+				for sx in [-1.0, 1.0]:
+					b.add(box(0.35, 0.9, 0.35), xf(Vector3(sx * 0.78, 0.95, 0.05), Vector3(0, 0, sx * 0.15)), col.darkened(0.1), 0.05)
+					b.add(box(0.3, 0.45, 0.35), xf(Vector3(sx * 0.3, 0.15, 0)), col.darkened(0.25))
+				b.add(box(0.1, 0.08, 0.05), xf(Vector3(0.12, 1.8, 0.31)), Color(0.4, 0.95, 1.0), 0.0, 0.0)
+				b.add(box(0.1, 0.08, 0.05), xf(Vector3(-0.12, 1.8, 0.31)), Color(0.4, 0.95, 1.0), 0.0, 0.0)
+				b.add(cyl(0.0, 0.2, 0.3, 4), xf(Vector3(0, 1.1, 0.42), Vector3(PI * 0.5, 0, 0)), Color(0.4, 0.95, 1.0))
+			"wyrm":
+				for k in 5:
+					var r := 0.38 - 0.06 * k
+					b.add(ball(r, 7, 4), xf(Vector3(0, 0.55 + 0.05 * k, 0.3 - 0.42 * k)), col.darkened(0.04 * k), 0.03)
+				b.add(cyl(0.0, 0.12, 0.5, 5), xf(Vector3(0, 0.75, -1.9), Vector3(-PI * 0.5, 0, 0)), col.darkened(0.2))
+				b.add(ball(0.3, 7, 4), xf(Vector3(0, 0.75, 0.75), Vector3.ZERO, Vector3(0.9, 0.8, 1.3)), col.lightened(0.1))
+				for sx in [-1.0, 1.0]:
+					b.add(cyl(0.0, 0.07, 0.4, 4), xf(Vector3(sx * 0.15, 1.05, 0.6), Vector3(-0.8, 0, sx * 0.3)), P.WHITE)
+					# Swept triangular wing: a flattened 3-sided cone pointing outward.
+					b.add(cyl(0.0, 0.55, 1.3, 3), xf(Vector3(sx * 0.85, 0.9, 0.05), Vector3(0, 0, -sx * PI * 0.5), Vector3(1.0, 1.0, 0.12)), Color(0.32, 0.52, 0.8), 0.0, 0.06)
+				_eyes(b, 0.85, 1.05, 0.12, 0.07)
 			"ghost":
 				b.add(cyl(0.12, 0.5, 1.1, 7), xf(Vector3(0, 0.75, 0)), col, 0.08)
 				b.add(ball(0.38, 7, 4), xf(Vector3(0, 1.35, 0)), col.lightened(0.1), 0.03)
@@ -491,6 +538,30 @@ static func projectile(kind: String) -> ArrayMesh:
 			b.add(cyl(0.0, 0.07, 0.18, 4), xf(Vector3(0, 0, 0.36), Vector3(PI * 0.5, 0, 0)), P.WHITE, 0.0, 0.0)
 		else:
 			b.add(ball(0.22, 6, 4), xf(Vector3.ZERO), P.BLACK.lightened(0.15), 0.0, 0.05)
+		return b.commit())
+
+static func meteor() -> ArrayMesh:
+	return _cached("meteor", func():
+		var m := ball(0.7, 7, 4)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.45, 0.25, 0.15)
+		mat.emission_enabled = true
+		mat.emission = Color(1.0, 0.45, 0.1)
+		mat.emission_energy_multiplier = 2.0
+		var out := ArrayMesh.new()
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, m.surface_get_arrays(0))
+		out.surface_set_material(0, mat)
+		return out)
+
+static func barricade() -> ArrayMesh:
+	return _cached("barricade", func():
+		var b := builder()
+		for sx in [-0.6, 0.6]:
+			b.add(cyl(0.1, 0.12, 1.2, 6), xf(Vector3(sx, 0.45, 0), Vector3(0, 0, sx * 0.6)), P.WOOD_DARK)
+		for k in 3:
+			b.add(cyl(0.09, 0.09, 1.9, 6), xf(Vector3(0, 0.3 + 0.32 * k, 0), Vector3(0, 0, PI * 0.5)), P.WOOD.darkened(0.05 * k))
+		for k in 4:
+			b.add(cyl(0.0, 0.07, 0.5, 4), xf(Vector3(-0.6 + 0.4 * k, 0.75, 0.2), Vector3(-0.9, 0, 0)), P.IRON)
 		return b.commit())
 
 ## Unit-length glowing beam along +Y (scaled/oriented by the tower each frame).
